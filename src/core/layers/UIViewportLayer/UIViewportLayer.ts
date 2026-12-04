@@ -33,9 +33,6 @@ export class UIViewportLayer extends UILayer {
   /** World units per viewport pixel the layer was last sized by */
   private appliedScale: number;
 
-  /** Pointers the layer cancelled while pressed: their late release is not reported */
-  private readonly abandonedPointers = new Set<number>();
-
   private readonly signalPointerPressedInternal = new Ferrsign1<UIViewportLayerInputEventData>();
   private readonly signalPointerMovedInternal = new Ferrsign1<UIViewportLayerInputEventData>();
   private readonly signalPointerReleasedInternal = new Ferrsign1<UIViewportLayerInputEventData>();
@@ -68,7 +65,7 @@ export class UIViewportLayer extends UILayer {
         ...(hasSize ? { width: viewport.width * scale, height: viewport.height * scale } : {}),
         ...options,
       },
-      orientation,
+      { orientation, colorOutput: options?.colorOutput },
     );
 
     this.viewportInternal = viewport;
@@ -146,7 +143,6 @@ export class UIViewportLayer extends UILayer {
     window.removeEventListener("pointercancel", this.onPointerCancel);
     window.removeEventListener("blur", this.onFocusLost);
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
-    this.abandonedPointers.clear();
     super.destroy();
   }
 
@@ -226,7 +222,6 @@ export class UIViewportLayer extends UILayer {
   }
 
   protected override reportPointerCancelledByLayer(x: number, y: number, identifier: number): void {
-    this.abandonedPointers.add(identifier);
     this.signalPointerCancelledInternal.emit({ x, y, identifier, layer: this });
   }
 
@@ -260,7 +255,7 @@ export class UIViewportLayer extends UILayer {
   };
 
   private readonly onPointerDown = (event: PointerEvent): void => {
-    this.abandonedPointers.delete(event.pointerId);
+    this.abandonedPointers.acceptPress(event.pointerId);
     const position = this.reportPointer(event, this.signalPointerPressedInternal);
     if (position !== null) {
       this.inputWrapperInternal.onPointerDown(position.x, position.y, event.pointerId);
@@ -268,14 +263,8 @@ export class UIViewportLayer extends UILayer {
   };
 
   private readonly onPointerMove = (event: PointerEvent): void => {
-    // A cancelled press stays cancelled until it ends: its moves would bring it back over the
-    // elements, while its release is not reported. A move with no button down means the press
-    // ended unseen, as when released outside the window
-    if (this.abandonedPointers.has(event.pointerId)) {
-      if (event.buttons !== 0) {
-        return;
-      }
-      this.abandonedPointers.delete(event.pointerId);
+    if (!this.abandonedPointers.acceptMove(event.pointerId, event.buttons !== 0)) {
+      return;
     }
     const position = this.reportPointer(event, this.signalPointerMovedInternal);
     if (position !== null) {
@@ -284,7 +273,7 @@ export class UIViewportLayer extends UILayer {
   };
 
   private readonly onPointerUp = (event: PointerEvent): void => {
-    if (this.abandonedPointers.delete(event.pointerId)) {
+    if (!this.abandonedPointers.acceptEnd(event.pointerId)) {
       return;
     }
     const position = this.reportPointer(event, this.signalPointerReleasedInternal);
@@ -299,7 +288,7 @@ export class UIViewportLayer extends UILayer {
   };
 
   private readonly onPointerCancel = (event: PointerEvent): void => {
-    if (this.abandonedPointers.delete(event.pointerId)) {
+    if (!this.abandonedPointers.acceptEnd(event.pointerId)) {
       return;
     }
     if (this.reportPointer(event, this.signalPointerCancelledInternal) !== null) {

@@ -2,8 +2,10 @@ import type { IUniform, ShaderMaterial } from "three";
 import { Matrix3, Matrix4, Texture, Vector2, Vector3, Vector4 } from "three";
 
 import { UIColor } from "../color/UIColor.js";
+import { buildColorOutput, buildColorOutputDeclarations } from "../colorOutput.js";
 import type { UIMaskProgram } from "../mask/UIMask.Internal.js";
 import { UIAffineMatrix3 } from "../UIAffineMatrix3.js";
+import type { UIColorOutput } from "../UIColorOutput.js";
 import { checkSRGBSupport } from "../webglCapabilities.js";
 
 export type UIProperty =
@@ -334,6 +336,7 @@ export function extractZIndex(transform: Matrix4): number {
  * filled from the packed varyings at the start of main (see varyingPacking.ts).
  * @param fieldDeclarations Packed varying and p_* global declarations
  * @param fieldAssignments Statements filling the p_* globals from the packed varyings
+ * @param colorOutput Color the layer of the plane writes
  * @param maskProgram Program of the mask, for masked planes only
  */
 export function buildGenericPlaneFragmentShader(
@@ -343,6 +346,7 @@ export function buildGenericPlaneFragmentShader(
   source: string,
   alphaTestValue: number,
   usePremultipliedAlpha: boolean,
+  colorOutput: UIColorOutput,
   maskProgram?: UIMaskProgram,
 ): string {
   return /* glsl */ `
@@ -361,6 +365,8 @@ export function buildGenericPlaneFragmentShader(
     #define p_position vec3(p_uv, 0.0)
 
     #include <alphahash_pars_fragment>
+
+    ${buildColorOutputDeclarations(colorOutput)}
 
     // sRGB decode helper
     vec4 srgbTexture2D(sampler2D textureSampler, vec2 uv) {
@@ -457,8 +463,7 @@ export function buildGenericPlaneFragmentShader(
         }
       #endif
 
-      gl_FragColor = linearToOutputTexel(diffuseColor);
-      gl_FragColor = ${usePremultipliedAlpha ? "vec4(gl_FragColor.rgb * gl_FragColor.a, gl_FragColor.a * p_instanceBlend)" : "gl_FragColor"};
+      ${buildColorOutput(colorOutput, usePremultipliedAlpha ? "p_instanceBlend" : null)}
     }
   `;
 }

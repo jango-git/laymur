@@ -1,6 +1,7 @@
 import type { Camera, Object3D, WebGLRenderTarget } from "three";
 
 import { assertValidPositiveNumber } from "../../miscellaneous/asserts.js";
+import { UIColorOutput } from "../../miscellaneous/UIColorOutput.js";
 import { UIMode } from "../../miscellaneous/UIMode.js";
 import { UIOrientation } from "../../miscellaneous/UIOrientation.js";
 
@@ -48,7 +49,16 @@ export interface UILayerOptions {
   squareAspectRange: UIAspectRange | null;
 }
 
+/** How a subclass of UILayer draws and sizes the layer, passed to the base constructor */
+export interface UILayerSetup {
+  /** Orientation the subclass sized the layer for; classified from the size if omitted */
+  orientation?: UILayerOrientation;
+  /** Color the layer writes */
+  colorOutput?: UIColorOutput;
+}
+
 export const LAYER_DEFAULT_SIZE = 1024;
+export const LAYER_DEFAULT_COLOR_OUTPUT = UIColorOutput.RENDERER;
 export const LAYER_DEFAULT_NAME = "";
 export const LAYER_DEFAULT_MODE: UILayerMode = UIMode.VISIBLE;
 

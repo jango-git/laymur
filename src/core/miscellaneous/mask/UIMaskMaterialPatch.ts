@@ -1,7 +1,9 @@
-import type { IUniform } from "three";
-import { GLSL3, Material, RawShaderMaterial, ShaderMaterial, Vector3, Vector4 } from "three";
+import type { IUniform, Material } from "three";
+import { ShaderMaterial, Vector3, Vector4 } from "three";
 
 import maskSource from "../../shaders/UIShapeMask.js";
+import type { CompilePatchState, CompileShader } from "../material-patch/materialPatch.js";
+import { installCompilePatch, renameMain } from "../material-patch/materialPatch.js";
 import type { UIMask } from "./UIMask.js";
 import {
   SHAPE_MASK_DATA_MODE_OFFSET,
@@ -11,12 +13,6 @@ import {
   SHAPE_MASK_MODE_DISABLED,
   SHAPE_MASK_PROGRAM,
 } from "./UIShapeMask.Internal.js";
-
-/**
- * onBeforeCompile of the installed three.js. Its shader argument is `Shader` in the typings before
- * 0.160 and `WebGLProgramParametersWithUniforms` from 0.160 on.
- */
-type CompileCallback = Material["onBeforeCompile"];
 
 interface MaskUniforms {
   laymurMaskRow0: IUniform<Vector3>;
@@ -34,16 +30,10 @@ interface MaterialState {
   /** Patch updating the uniforms; null once removed, with the mask turned off */
   owner: UIMaskMaterialPatch | null;
   uniforms: MaskUniforms;
-  /** The callback installed as onBeforeCompile, to notice when it is replaced */
-  patchedCompile: CompileCallback;
-  /** customProgramCacheKey of the material before it was patched */
-  baseCacheKey: () => string;
+  compile: CompilePatchState;
 }
 
-/** Matches `void main()` and `void main(void)` */
-const MAIN_PATTERN = /\bvoid\s+main\s*\(\s*(?:void)?\s*\)/g;
-
-const ORIGINAL_MAIN = "void laymurMaskOriginalMain()";
+const ORIGINAL_MAIN = "laymurMaskOriginalMain";
 
 const VERTEX_HEADER = /* glsl */ `
 uniform vec3 laymurMaskRow0;
@@ -93,31 +83,6 @@ const CACHE_KEY_SUFFIX = "|laymur-mask";
 
 const MATERIAL_STATES = new WeakMap<Material, MaterialState>();
 
-function countMains(code: string): number {
-  return code.match(MAIN_PATTERN)?.length ?? 0;
-}
-
-function renameMain(code: string, subject: string): string {
-  if (countMains(code) !== 1) {
-    throw new Error(`${subject}: expected exactly one main() function in the shader`);
-  }
-  return code.replace(MAIN_PATTERN, ORIGINAL_MAIN);
-}
-
-function assertPatchable(material: Material, subject: string): void {
-  if (material instanceof RawShaderMaterial) {
-    throw new Error(`${subject}: RawShaderMaterial has no three.js prefix to rely on`);
-  }
-  if (material instanceof ShaderMaterial) {
-    if (material.glslVersion === GLSL3) {
-      throw new Error(`${subject}: GLSL3 shaders are not supported, use the default version`);
-    }
-    if (countMains(material.vertexShader) !== 1 || countMains(material.fragmentShader) !== 1) {
-      throw new Error(`${subject}: expected exactly one main() function in each shader`);
-    }
-  }
-}
-
 function createUniforms(): MaskUniforms {
   return {
     laymurMaskRow0: { value: new Vector3() },
@@ -127,48 +92,29 @@ function createUniforms(): MaskUniforms {
   };
 }
 
+function patchShader(shader: CompileShader, uniforms: MaskUniforms): void {
+  Object.assign(shader.uniforms, uniforms);
+  shader.vertexShader =
+    VERTEX_HEADER +
+    renameMain(shader.vertexShader, ORIGINAL_MAIN, "UIMaskMaterialPatch.vertexShader") +
+    VERTEX_FOOTER;
+  shader.fragmentShader =
+    FRAGMENT_HEADER +
+    renameMain(shader.fragmentShader, ORIGINAL_MAIN, "UIMaskMaterialPatch.fragmentShader") +
+    FRAGMENT_FOOTER;
+}
+
 /**
- * Wraps the current onBeforeCompile of the material.
- * @returns The installed callback
+ * Turns on the derivatives the mask edge needs on WebGL1 (three.js before r163), which a
+ * ShaderMaterial asks for itself. Built-in materials get none and take a world unit as the
+ * pixel size. The typings of r163 and later no longer declare the flag.
  */
-function install(
-  material: Material,
-  uniforms: MaskUniforms,
-  baseCacheKey: () => string,
-): CompileCallback {
-  const previousCompile: CompileCallback = material.onBeforeCompile;
-
-  const patchedCompile: CompileCallback = (shader, renderer) => {
-    previousCompile.call(material, shader, renderer);
-    Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader =
-      VERTEX_HEADER +
-      renameMain(shader.vertexShader, "UIMaskMaterialPatch.vertexShader") +
-      VERTEX_FOOTER;
-    shader.fragmentShader =
-      FRAGMENT_HEADER +
-      renameMain(shader.fragmentShader, "UIMaskMaterialPatch.fragmentShader") +
-      FRAGMENT_FOOTER;
-  };
-
-  material.onBeforeCompile = patchedCompile;
-  // The default key is the source of onBeforeCompile, which would now be the same wrapper for
-  // materials patched over different callbacks; keep the key they had before
-  material.customProgramCacheKey = (): string =>
-    (baseCacheKey === Material.prototype.customProgramCacheKey
-      ? previousCompile.toString()
-      : baseCacheKey.call(material)) + CACHE_KEY_SUFFIX;
-
+function enableDerivatives(material: Material): void {
   if (material instanceof ShaderMaterial) {
-    // fwidth on WebGL1 (three.js before r163); built-in materials fall back to world units.
-    // The typings of r163 and later no longer declare the flag
     (material.extensions as { derivatives?: boolean }).derivatives = true;
     material.defines = { ...material.defines };
     material.defines["LAYMUR_MASK_DERIVATIVES"] = "";
   }
-
-  material.needsUpdate = true;
-  return patchedCompile;
 }
 
 /**
@@ -207,25 +153,28 @@ export class UIMaskMaterialPatch {
   public apply(material: Material): void {
     const subject = "UIMaskMaterialPatch.apply.material";
     const state = MATERIAL_STATES.get(material);
+    if (state !== undefined && state.owner !== null && state.owner !== this) {
+      throw new Error(`${subject}: owned by another UIMaskMaterialPatch`);
+    }
+
+    const uniforms = state?.uniforms ?? createUniforms();
+    const compile = installCompilePatch(
+      material,
+      state?.compile,
+      subject,
+      CACHE_KEY_SUFFIX,
+      (shader) => {
+        patchShader(shader, uniforms);
+      },
+    );
+    if (compile !== state?.compile) {
+      enableDerivatives(material);
+    }
 
     if (state === undefined) {
-      assertPatchable(material, subject);
-      const uniforms = createUniforms();
-      const baseCacheKey = material.customProgramCacheKey;
-      MATERIAL_STATES.set(material, {
-        owner: this,
-        uniforms,
-        patchedCompile: install(material, uniforms, baseCacheKey),
-        baseCacheKey,
-      });
+      MATERIAL_STATES.set(material, { owner: this, uniforms, compile });
     } else {
-      if (state.owner !== null && state.owner !== this) {
-        throw new Error(`${subject}: owned by another UIMaskMaterialPatch`);
-      }
-      if (material.onBeforeCompile !== state.patchedCompile) {
-        assertPatchable(material, subject);
-        state.patchedCompile = install(material, state.uniforms, state.baseCacheKey);
-      }
+      state.compile = compile;
       state.owner = this;
     }
 

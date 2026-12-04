@@ -3,6 +3,35 @@
 Every notable change to laymur. Versions follow semver; while the major is 0, a minor release may
 break the API, and patch releases before 0.12.0 sometimes did too. Breaking changes are marked.
 
+## 0.32.0 - 2026-12-04
+
+### Changed
+
+- **Breaking:** a subclass of `UILayer` passes its orientation to the base constructor as
+  `{ orientation }`, a `UILayerSetup`, rather than as the second argument.
+
+### Added
+
+- `UITextureLayer`, a layer drawn into a texture to be shown in the scene, with `UILayerPlane`, a
+  plane sized to the layer, and `UITextureLayerMaterial` for any mesh with uv coordinates. The
+  texture is drawn again only on frames its content changed. Input is passed on by the caller
+  in layer coordinates (`pressPointer`, `movePointer`, `releasePointer`, `cancelPointer`), with
+  `projectUV` and `UILayerPlane.intersectRay` for raycast hits.
+- `UILayer.invalidate()`, which tells a texture layer to draw again for content laymur does not
+  see change, such as a render target drawn by your code.
+- `UIViewportLayer` option `colorOutput`. `UIColorOutput.SRGB` writes sRGB color into a render
+  target your code shows without conversion; the default writes what three.js writes.
+- `patchSRGBOutput(material)` for three.js materials of your own drawn on a layer writing sRGB
+  color, a texture layer included, and `UISceneWrapperView.colorOutput` to tell such a layer
+  apart.
+- `UILayer.cancelPointers()` is public, and `UILayer.signalDestroyed` fires once a layer is
+  destroyed.
+
+### Fixed
+
+- Elements with `UITransparencyMode.HASH` are drawn on WebGL1. Their shader failed to compile
+  there and the element stayed invisible.
+
 ## 0.31.0 - 2026-11-25
 
 ### Changed

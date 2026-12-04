@@ -6,7 +6,12 @@ import {
   ShaderMaterial,
 } from "three";
 
+import type { UIColorOutput } from "../../core/index.js";
 import { UIColor } from "../../core/index.js";
+import {
+  buildColorOutput,
+  buildColorOutputDeclarations,
+} from "../../core/miscellaneous/colorOutput.js";
 import type {
   GLProperty,
   GLTypeInfo,
@@ -222,12 +227,14 @@ export function buildParticleVertexShader(
  * PARTICLE_* macros and properties as p_* globals, all filled from packed varyings.
  * @param fieldDeclarations Packed varyings, p_* globals and PARTICLE_* macros
  * @param fieldAssignments Statements filling the p_* globals at the start of main
+ * @param colorOutput Color the layer of the particles writes
  */
 export function buildParticleFragmentShader(
   uniformDeclarations: string[],
   fieldDeclarations: string[],
   fieldAssignments: string[],
   sources: string[],
+  colorOutput: UIColorOutput,
 ): string {
   const renamedSources = sources.map((source, index) => {
     return source.replace(/vec4\s+draw\s*\(\s*\)/g, `vec4 draw${index}()`);
@@ -250,6 +257,8 @@ export function buildParticleFragmentShader(
     // Packed varyings and the fields read from them
     ${fieldDeclarations.join("\n")}
 
+    ${buildColorOutputDeclarations(colorOutput)}
+
     // sRGB decode helper
     vec4 srgbTexture2D(sampler2D textureSampler, vec2 uv) {
       #if SRGB_SUPPORTED
@@ -270,8 +279,7 @@ export function buildParticleFragmentShader(
       if (diffuseColor.a < 0.0035) {
         discard;
       }
-      gl_FragColor = linearToOutputTexel(diffuseColor);
-      gl_FragColor = vec4(gl_FragColor.rgb * gl_FragColor.a, gl_FragColor.a * p_blendFactor);
+      ${buildColorOutput(colorOutput, "p_blendFactor")}
     }
   `;
 }
@@ -280,6 +288,7 @@ export function buildParticleMaterial(
   sources: string[],
   uniformProperties: Record<string, GLProperty>,
   varyingProperties: Record<string, GLTypeInfo>,
+  colorOutput: UIColorOutput,
 ): { material: ShaderMaterial; varyingRowCount: number } {
   const uniforms: Record<string, { value: unknown }> = {};
 
@@ -299,7 +308,13 @@ export function buildParticleMaterial(
   // Only what the fragment shader reads takes varyings. Most sources read a couple of builtin
   // values through the PARTICLE_* macros, so those are passed one by one rather than as the
   // whole builtin mat4; a source naming p_builtin itself gets the whole matrix.
-  const unpackedFragment = buildParticleFragmentShader(uniformDeclarations, [], [], sources);
+  const unpackedFragment = buildParticleFragmentShader(
+    uniformDeclarations,
+    [],
+    [],
+    sources,
+    colorOutput,
+  );
   const fields: VaryingFieldSpec[] = [];
   const macroFields: string[] = [];
   const wholeBuiltin = isIdentifierReferenced(unpackedFragment, `p_${BUILTIN_PROPERTY}`);
@@ -368,6 +383,7 @@ export function buildParticleMaterial(
       fieldDeclarations,
       fieldAssignments,
       sources,
+      colorOutput,
     ),
     transparent: true,
     side: DoubleSide,

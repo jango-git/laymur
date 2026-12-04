@@ -22,6 +22,7 @@
 - **Text effects** - gradient fills, stacked outlines, shadows and glows, drawn at screen resolution
 - **Color adjustment** - per-element hue/saturation/lightness and additive blend mode
 - **Resize policies** - Cover, Fit, FixedHeight, FixedWidth, Cross strategies
+- **Layers in the scene** - a layer drawn into a texture and shown on a plane or any mesh of the 3D scene
 - **Modular particles** - separate `laymur/particles` entry point, import only if needed
 - **Debug overlay** - separate `laymur/debug` entry point, constraint visualization
 
@@ -115,6 +116,45 @@ const layer = new UIViewportLayer({
 Inside the range, constraints for only landscape or only portrait are disabled, so the layout needs rules for the square orientation. Resize policies take an optional square target, and without it a square layer is scaled like a portrait one.
 
 Each frame the layer fires `signalRendering` with the time since the previous frame, then `signalSynchronizing`, and then draws. State changes on `signalRendering`, and elements write it into the scene on `signalSynchronizing`, so a change made by any handler is drawn on the same frame. An object of your own drawn with the layer catches up on `signalSynchronizing`.
+
+A layer drawn into a render target, as by a postprocessing composer, writes linear color there by default, as three.js materials do, and the composer converts it. For a render target your code shows without conversion, pass `colorOutput: UIColorOutput.SRGB`: the layer then writes sRGB color, and three.js materials of your own drawn on it need `patchSRGBOutput(material)`.
+
+#### Texture layers
+
+`UITextureLayer` is drawn into a texture rather than onto the canvas, to show the layer in the scene: on `UILayerPlane`, or on any mesh with uv coordinates through `UITextureLayerMaterial`. Its size is given in layer units, and the plane width in scene units.
+
+```typescript
+import { UIImage, UILayerPlane, UITextureLayer } from "laymur";
+
+const panel = new UITextureLayer({ width: 800, height: 600, pixelsPerUnit: 1 });
+const plane = new UILayerPlane(panel, { width: 2 });
+scene.add(plane);
+new UIImage(panel, buttonTexture);
+
+// Every frame, before the scene
+panel.render(renderer, deltaTime);
+renderer.render(scene, camera);
+```
+
+The layer takes no input by itself, so the scene decides what reaches it and what covers it. Raycast the scene and pass the hits on in layer coordinates:
+
+```typescript
+window.addEventListener("pointerdown", (event) => {
+  const hit = raycastScene(event); // your raycast, against plane and whatever may cover it
+  if (hit?.object === plane && hit.uv) {
+    const { x, y } = panel.projectUV(hit.uv);
+    panel.pressPointer(x, y, event.pointerId);
+  }
+});
+```
+
+- Moves and releases go to `movePointer(x, y, identifier, pressed)` and `releasePointer(x, y, identifier, hovering)`. A drag that leaves the plane keeps its position from `plane.intersectRay(ray)`, the intersection with the infinite plane of the layer.
+- Call `cancelPointer(identifier)` when a hovering pointer leaves the layer, so that the element under it stops being hovered, and `cancelPointers()` when the window loses focus.
+- The texture is drawn again only on a frame its content changed: anything changed through elements, `sceneWrapper` and the textures of elements, video textures included. Call `invalidate()` for content laymur does not see change, such as a render target your code draws into, shown by a `UIImage`.
+- `pixelsPerUnit` sets the texture resolution and the density text is rasterized at. Seen up close or at a slant, raise it or `anisotropy`. Mipmaps are built on WebGL2, and on WebGL1 only for power-of-two texture sizes.
+- The texture holds what the layer would leave on an sRGB canvas, and on such a canvas a plane facing the camera shows it unchanged. In a scene drawn into a linear render target for postprocessing, semi-transparent edges come out slightly different from a viewport layer, since the layer blends them in sRGB.
+- Three.js materials of your own drawn on the layer, as for a Spine skeleton, need `patchSRGBOutput(material)`, or they come out darker.
+- A hidden or destroyed layer hides its material. `plane.destroy()` and `material.dispose()` free them, before or after the layer is destroyed.
 
 ### 2. Constraint System
 
@@ -397,7 +437,7 @@ await layer.compile(renderer);
 
 It covers every element of the layer, hidden ones and a hidden layer included, and the scene a `UIScene` draws into its texture. It draws nothing.
 
-- Programs depend on the state of the renderer. Call `compile()` with the render target, color space and tone mapping the layer is drawn with.
+- Programs depend on the state of the renderer. Call `compile()` with the render target, color space and tone mapping the layer is drawn with. A texture layer compiles for its own texture.
 - Programs are built for the current state of the elements. A mask added later, another mask function of a `UIProgress` or another transparency mode builds a program on its next frame.
 - On three r157 `compile()` builds the programs synchronously and stalls until they are built. From r158 it waits without stalling.
 - Without `KHR_parallel_shader_compile` a program still stalls its first frame until the driver finishes it.
@@ -412,7 +452,7 @@ Most commonly used exports (not exhaustive):
 
 ### Core
 
-UIViewportLayer, UIImage, UIAnimatedImage, UIText, UIGraphics, UINineSlice, UIProgress, UIShapeMask, UITextureMask, UILinearGradient, UIRadialGradient
+UIViewportLayer, UITextureLayer, UILayerPlane, UITextureLayerMaterial, UIImage, UIAnimatedImage, UIText, UIGraphics, UINineSlice, UIProgress, UIShapeMask, UITextureMask, UILinearGradient, UIRadialGradient
 
 ### Constraints
 
@@ -420,7 +460,7 @@ UIAspectConstraint, UIHorizontalDistanceConstraint, UIVerticalDistanceConstraint
 
 ### Extension Points
 
-UIElement, UIArea, UIGradient, UIResizePolicy, UIViewport, UIProgressMaskFunction, UIMask, UIMaskMaterialPatch, UIAffineMatrix3
+UIElement, UIArea, UIGradient, UIResizePolicy, UIViewport, UIProgressMaskFunction, UIMask, UIMaskMaterialPatch, patchSRGBOutput, UIAffineMatrix3
 
 UIRenderingModule, UISpawnModule, UIBehaviorModule (laymur/particles)
 

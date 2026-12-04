@@ -5,9 +5,16 @@ import type {
   PlaneMask,
   UIProperty,
 } from "../../miscellaneous/generic-plane/shared.js";
+import type { UIColorOutput } from "../../miscellaneous/UIColorOutput.js";
 import type { UITransparencyMode } from "../../miscellaneous/UITransparencyMode.js";
 
 export interface UISceneWrapperView {
+  /**
+   * Color the layer writes. With `UIColorOutput.SRGB`, three.js materials of objects added here
+   * need `patchSRGBOutput`, or they come out darker.
+   */
+  readonly colorOutput: UIColorOutput;
+
   createPlane(
     source: string,
     properties: Record<string, UIProperty>,

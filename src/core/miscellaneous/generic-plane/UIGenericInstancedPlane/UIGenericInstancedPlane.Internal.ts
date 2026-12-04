@@ -14,6 +14,7 @@ import {
 
 import { UIColor } from "../../color/UIColor.js";
 import type { UIMaskProgram } from "../../mask/UIMask.Internal.js";
+import type { UIColorOutput } from "../../UIColorOutput.js";
 import { UITransparencyMode } from "../../UITransparencyMode.js";
 import type { GLProperty, PlaneMaskVariant, UIProperty } from "../shared.js";
 import { buildGenericPlaneFragmentShader, resolveGLSLTypeInfo } from "../shared.js";
@@ -155,12 +156,18 @@ export function buildPackedAttribute(itemSize: number, capacity: number): Instan
   return new InstancedBufferAttribute(new Float32Array(capacity * itemSize), itemSize);
 }
 
+/**
+ * Builds the material of a plane mesh. Masks and alpha hashing need derivatives, which WebGL1
+ * (three.js before r163) has only when the material asks for them. The typings of r163 and later
+ * no longer declare the flag.
+ */
 export function buildMaterial(
   source: string,
   uniformProperties: Record<string, GLProperty>,
   layout: PackedLayout,
   transparency: UITransparencyMode,
   mask: PlaneMaskVariant | null,
+  colorOutput: UIColorOutput,
 ): { material: ShaderMaterial; varyingRowCount: number } {
   const uniforms: Record<string, { value: unknown }> = {};
   const uniformDeclarations: string[] = [];
@@ -222,6 +229,7 @@ export function buildMaterial(
     source,
     alphaTestValue,
     premultipliedAlpha,
+    colorOutput,
     maskProgram,
   );
   const fields = candidates.filter(({ name }) => isIdentifierReferenced(unpackedFragment, name));
@@ -264,6 +272,7 @@ export function buildMaterial(
     source,
     alphaTestValue,
     premultipliedAlpha,
+    colorOutput,
     maskProgram,
   );
 
@@ -281,9 +290,7 @@ export function buildMaterial(
     premultipliedAlpha,
   });
 
-  if (maskProgram !== undefined) {
-    // fwidth on WebGL1 (three.js before r163); WebGL2 has derivatives built in. The typings of
-    // r163 and later no longer declare the flag
+  if (maskProgram !== undefined || transparency === UITransparencyMode.HASH) {
     (material.extensions as { derivatives?: boolean }).derivatives = true;
   }
 

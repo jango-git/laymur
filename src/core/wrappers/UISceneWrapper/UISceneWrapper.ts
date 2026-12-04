@@ -8,6 +8,7 @@ import type {
   UIProperty,
 } from "../../miscellaneous/generic-plane/shared.js";
 import { UIPlaneRegistry } from "../../miscellaneous/generic-plane/UIGenericPlaneRegistry/UIGenericPlaneRegistry.js";
+import type { UIColorOutput } from "../../miscellaneous/UIColorOutput.js";
 import type { UITransparencyMode } from "../../miscellaneous/UITransparencyMode.js";
 import type { UISceneWrapperView } from "./UISceneWrapper.Internal.js";
 
@@ -19,14 +20,42 @@ let originalAutoClearDepth = false;
 let originalAutoClearStencil = false;
 
 export class UISceneWrapper implements UISceneWrapperView {
+  public readonly colorOutput: UIColorOutput;
+
   private readonly scene = new Scene();
   private readonly camera: OrthographicCamera;
-  private readonly planeRegistry = new UIPlaneRegistry(this.scene);
+  private readonly planeRegistry: UIPlaneRegistry;
 
-  constructor(width: number, height: number) {
+  /** Changes the plane registry does not see: custom objects, resizes and invalidations */
+  private ownRevision = 0;
+
+  /**
+   * @param width Layer width
+   * @param height Layer height
+   * @param colorOutput Color the layer writes
+   */
+  constructor(width: number, height: number, colorOutput: UIColorOutput) {
+    this.colorOutput = colorOutput;
+    this.planeRegistry = new UIPlaneRegistry(this.scene, colorOutput);
     this.camera = new OrthographicCamera(0, width, height, 0, -1024, 1024);
     this.camera.matrixAutoUpdate = false;
     this.camera.matrixWorldAutoUpdate = false;
+  }
+
+  /**
+   * Grows with every change of the scene written through the wrapper, and with every
+   * {@link invalidate}
+   */
+  public get revision(): number {
+    return this.ownRevision + this.planeRegistry.revision;
+  }
+
+  /**
+   * Sum of the versions of the textures sampled by the planes, as of the last flush. It grows
+   * when such a texture is uploaded again.
+   */
+  public get textureVersion(): number {
+    return this.planeRegistry.textureVersion;
   }
 
   public createPlane(
@@ -100,13 +129,25 @@ export class UISceneWrapper implements UISceneWrapperView {
   }
 
   public insertCustomObject(object: Object3D): this {
+    this.ownRevision++;
     this.scene.add(object);
     return this;
   }
 
   public removeCustomObject(object: Object3D): this {
+    this.ownRevision++;
     this.scene.remove(object);
     return this;
+  }
+
+  /** Counts a change of content the wrapper does not see, see `UILayer.invalidate` */
+  public invalidate(): void {
+    this.ownRevision++;
+  }
+
+  /** Applies the pending changes of the planes to the scene */
+  public flush(): void {
+    this.planeRegistry.flush();
   }
 
   /** Frees the GPU resources of all planes; custom and ordered objects are left to their owners */
@@ -115,6 +156,7 @@ export class UISceneWrapper implements UISceneWrapperView {
   }
 
   public resize(width: number, height: number): this {
+    this.ownRevision++;
     this.camera.right = width;
     this.camera.top = height;
     this.camera.updateProjectionMatrix();
@@ -131,7 +173,13 @@ export class UISceneWrapper implements UISceneWrapperView {
     return compileObject(renderer, this.scene, this.camera);
   }
 
-  public render(renderer: WebGLRenderer): this {
+  /**
+   * Draws the scene into the current render target.
+   * @param clearColor Whether the color is cleared to transparent black first, as for a texture
+   *   of its own; otherwise only depth and stencil are cleared and the scene is drawn over the
+   *   target
+   */
+  public render(renderer: WebGLRenderer, clearColor: boolean): this {
     this.planeRegistry.flush();
 
     originalClearColor = renderer.getClearColor(originalClearColor);
@@ -145,9 +193,9 @@ export class UISceneWrapper implements UISceneWrapperView {
     renderer.autoClearColor = false;
     renderer.autoClearDepth = false;
     renderer.autoClearStencil = false;
-    renderer.setClearColor(0x000000, 1);
+    renderer.setClearColor(0x000000, clearColor ? 0 : 1);
 
-    renderer.clear(false, true, true);
+    renderer.clear(clearColor, true, true);
     renderer.render(this.scene, this.camera);
 
     renderer.setClearColor(originalClearColor);

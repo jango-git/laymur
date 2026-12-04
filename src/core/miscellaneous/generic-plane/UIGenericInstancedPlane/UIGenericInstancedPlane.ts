@@ -5,9 +5,10 @@ import type {
   ShaderMaterial,
   WebGLRenderer,
 } from "three";
-import { Mesh } from "three";
+import { Mesh, Texture } from "three";
 
 import { assertVaryingBudget, assertVertexAttributeBudget } from "../../asserts.js";
+import type { UIColorOutput } from "../../UIColorOutput.js";
 import type { UITransparencyMode } from "../../UITransparencyMode.js";
 import type { GLProperty, HSLAdjustment, PlaneMaskVariant } from "../shared.js";
 import {
@@ -57,7 +58,7 @@ export class UIGenericInstancedPlane extends Mesh {
   public readonly source: string;
   public readonly transparency: UITransparencyMode;
   public readonly mask: PlaneMaskVariant | null;
-
+  private readonly colorOutput: UIColorOutput;
   private readonly instancedGeometry: InstancedBufferGeometry;
   private readonly shaderMaterial: ShaderMaterial;
   private readonly properties: Record<string, GLProperty>;
@@ -87,6 +88,7 @@ export class UIGenericInstancedPlane extends Mesh {
     properties: Record<string, GLProperty>,
     transparency: UITransparencyMode,
     mask: PlaneMaskVariant | null,
+    colorOutput: UIColorOutput,
     initialCapacity: number = INITIAL_CAPACITY,
   ) {
     const uniformProperties: Record<string, GLProperty> = {};
@@ -109,6 +111,7 @@ export class UIGenericInstancedPlane extends Mesh {
       layout,
       transparency,
       mask,
+      colorOutput,
     );
 
     super(instancedGeometry, shaderMaterial);
@@ -119,6 +122,7 @@ export class UIGenericInstancedPlane extends Mesh {
 
     this.source = source;
     this.transparency = transparency;
+    this.colorOutput = colorOutput;
     this.mask =
       mask === null ? null : { program: mask.program, samplerTexture: mask.samplerTexture };
     this.instancedGeometry = instancedGeometry;
@@ -184,6 +188,22 @@ export class UIGenericInstancedPlane extends Mesh {
   /** Current number of active instances */
   public get instancesCount(): number {
     return this.instancesCountInternal;
+  }
+
+  /**
+   * Sum of the versions of the textures the plane samples. It grows when a texture is uploaded
+   * again, as when an image finishes loading or a canvas is redrawn.
+   */
+  public get textureVersion(): number {
+    let version = 0;
+    const uniforms = this.shaderMaterial.uniforms;
+    for (const name in uniforms) {
+      const value: unknown = uniforms[name].value;
+      if (value instanceof Texture) {
+        version += value.version;
+      }
+    }
+    return version;
   }
 
   /**
@@ -377,6 +397,7 @@ export class UIGenericInstancedPlane extends Mesh {
       cloneGLProperties(this.properties),
       this.transparency,
       this.mask,
+      this.colorOutput,
       tailCount,
     );
 

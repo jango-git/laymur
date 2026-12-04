@@ -1,4 +1,3 @@
-import type { WebGLRenderer } from "three";
 import { CanvasTexture, Object3D, Sprite, SpriteMaterial } from "three";
 import { Line2 } from "three/addons/lines/Line2.js";
 import { LineGeometry } from "three/addons/lines/LineGeometry.js";
@@ -16,8 +15,8 @@ import {
   DEBUG_BADGE_SIZE,
   DEBUG_LINE_WIDTH,
   DEBUG_RENDER_ORDER,
-  debugResolutionVector,
-  updateDebugResolution,
+  prepareDebugObject,
+  UIDebugChanges,
 } from "./miscellaneous.js";
 import type { UIConstraintDebug } from "./UIConstraintDebug.js";
 
@@ -55,6 +54,7 @@ export class UIVerticalDistanceDebug implements UIConstraintDebug {
 
   private visibleInternal = true;
   private lastRenderedText = "";
+  private readonly changes = new UIDebugChanges();
 
   constructor(public readonly constraint: UIVerticalDistanceConstraint) {
     this.line.renderOrder = DEBUG_RENDER_ORDER;
@@ -93,6 +93,7 @@ export class UIVerticalDistanceDebug implements UIConstraintDebug {
 
     this.constraint.layer.signalSynchronizing.on(this.onSynchronizing);
     this.constraint.layer.signalOrientationChanged.on(this.onOrientationChanged);
+    prepareDebugObject(this.constraint.layer, this.container);
     this.constraint.layer.sceneWrapper.insertCustomObject(this.container);
     this.updateContainerVisibility();
   }
@@ -122,14 +123,19 @@ export class UIVerticalDistanceDebug implements UIConstraintDebug {
   }
 
   private updateContainerVisibility(): void {
-    this.container.visible = this.visibleInternal && this.constraint.enabled;
+    this.changes.setVisible(this.container, this.visibleInternal && this.constraint.enabled);
   }
 
   private readonly onOrientationChanged = (): void => {
     this.updateContainerVisibility();
   };
 
-  private readonly onSynchronizing = (renderer: WebGLRenderer): void => {
+  private readonly onSynchronizing = (): void => {
+    this.synchronize();
+    this.changes.commit(this.constraint.layer);
+  };
+
+  private synchronize(): void {
     // Also on creation: a constraint is announced before its orientation is set
     this.updateContainerVisibility();
     const tintDirty = this.tint.dirty;
@@ -141,11 +147,8 @@ export class UIVerticalDistanceDebug implements UIConstraintDebug {
       this.tickMaterial.opacity = this.tint.a;
       this.spriteMaterial.opacity = this.tint.a;
       this.tint.setDirtyFalse();
+      this.changes.markChanged();
     }
-
-    updateDebugResolution(renderer);
-    this.lineMaterial.resolution.copy(debugResolutionVector);
-    this.tickMaterial.resolution.copy(debugResolutionVector);
 
     const elementA = this.constraint.a;
     const elementB = this.constraint.b;
@@ -167,11 +170,11 @@ export class UIVerticalDistanceDebug implements UIConstraintDebug {
           ? anchorAX
           : (anchorAX + anchorBX) / 2;
 
-    this.lineGeometry.setPositions([midX, anchorAY, 0, midX, anchorBY, 0]);
+    this.changes.setLinePositions(this.lineGeometry, [midX, anchorAY, 0, midX, anchorBY, 0]);
 
     const tickSize = 10;
 
-    this.tickGeometry.setPositions([
+    this.changes.setLinePositions(this.tickGeometry, [
       midX - tickSize,
       anchorAY,
       0,
@@ -191,11 +194,12 @@ export class UIVerticalDistanceDebug implements UIConstraintDebug {
     if (nextText !== this.lastRenderedText || tintDirty) {
       this.drawText(nextText);
       this.textTexture.needsUpdate = true;
+      this.changes.markChanged();
       this.lastRenderedText = nextText;
     }
 
-    this.textSprite.position.set(midX + 20, (anchorAY + anchorBY) / 2, 0);
-  };
+    this.changes.setPosition(this.textSprite, midX + 20, (anchorAY + anchorBY) / 2);
+  }
 
   private drawText(text: string): void {
     this.context.clearRect(0, 0, this.canvas.width, this.canvas.height);

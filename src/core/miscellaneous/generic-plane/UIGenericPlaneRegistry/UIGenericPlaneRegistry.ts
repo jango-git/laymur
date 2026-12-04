@@ -1,6 +1,7 @@
 import type { Matrix4, Object3D, Scene } from "three";
 import { Matrix3 } from "three";
 
+import type { UIColorOutput } from "../../UIColorOutput.js";
 import type { UITransparencyMode } from "../../UITransparencyMode.js";
 import type { GLProperty, HSLAdjustment, PlaneMask, UIProperty } from "../shared.js";
 import {
@@ -29,6 +30,7 @@ import type { PlaneDescriptor, PlaneState } from "./UIGenericPlaneRegistry.Inter
  */
 export class UIPlaneRegistry {
   private readonly scene: Scene;
+  private readonly colorOutput: UIColorOutput;
 
   private readonly handlerToState: Map<number, PlaneState> = new Map();
   private lastHandler = 0;
@@ -41,9 +43,29 @@ export class UIPlaneRegistry {
   private readonly pendingDelete: Set<number> = new Set();
   private readonly pendingRelocate: Set<number> = new Set();
   private needsFlush = false;
+  private revisionInternal = 0;
 
-  constructor(scene: Scene) {
+  /**
+   * @param scene Scene the planes are added to
+   * @param colorOutput Color the layer of the planes writes
+   */
+  constructor(scene: Scene, colorOutput: UIColorOutput) {
     this.scene = scene;
+    this.colorOutput = colorOutput;
+  }
+
+  /** Grows with every change of the planes or of the ordered objects */
+  public get revision(): number {
+    return this.revisionInternal;
+  }
+
+  /** Sum of the versions of the textures sampled by the planes, see UIGenericInstancedPlane */
+  public get textureVersion(): number {
+    let version = 0;
+    for (const mesh of this.orderedMeshes) {
+      version += mesh.textureVersion;
+    }
+    return version;
   }
 
   /**
@@ -61,6 +83,7 @@ export class UIPlaneRegistry {
     blend: number,
     hsl: HSLAdjustment,
   ): number {
+    this.revisionInternal++;
     const handler = this.lastHandler++;
     const glProperties = convertUIPropertiesToGLProperties(cloneProperties(properties));
     const zIndex = extractZIndex(transform);
@@ -88,6 +111,7 @@ export class UIPlaneRegistry {
    * Removes plane. Changes are pending until flush() is called.
    */
   public destroyPlane(handler: number): void {
+    this.revisionInternal++;
     if (!this.handlerToState.has(handler)) {
       throw new Error(
         `UIPlaneRegistry.destroyPlane: handler ${handler} not found; its element may be destroyed`,
@@ -114,6 +138,7 @@ export class UIPlaneRegistry {
    * Instantiable properties are applied immediately.
    */
   public setProperties(handler: number, properties: Record<string, UIProperty>): void {
+    this.revisionInternal++;
     const state = this.resolveState(handler);
     const glProperties = convertUIPropertiesToGLProperties(properties);
 
@@ -161,6 +186,7 @@ export class UIPlaneRegistry {
    * If zIndex changes, element will be relocated on flush().
    */
   public setTransform(handler: number, transform: Matrix4): void {
+    this.revisionInternal++;
     const state = this.resolveState(handler);
     const newZIndex = extractZIndex(transform);
     const oldZIndex = state.zIndex;
@@ -184,6 +210,7 @@ export class UIPlaneRegistry {
    * This is applied immediately (doesn't affect batching structure).
    */
   public setVisibility(handler: number, visibility: boolean): void {
+    this.revisionInternal++;
     const state = this.resolveState(handler);
     state.visibility = visibility;
 
@@ -198,6 +225,7 @@ export class UIPlaneRegistry {
    * This is applied immediately (doesn't affect batching structure).
    */
   public setBlend(handler: number, blend: number): void {
+    this.revisionInternal++;
     const state = this.resolveState(handler);
     state.blend = blend;
 
@@ -212,6 +240,7 @@ export class UIPlaneRegistry {
    * This is applied immediately (doesn't affect batching structure).
    */
   public setHSL(handler: number, hsl: HSLAdjustment): void {
+    this.revisionInternal++;
     const state = this.resolveState(handler);
     state.hsl.h = hsl.h;
     state.hsl.s = hsl.s;
@@ -230,6 +259,7 @@ export class UIPlaneRegistry {
    * immediately.
    */
   public setMask(handler: number, mask: Readonly<PlaneMask> | null): void {
+    this.revisionInternal++;
     const state = this.resolveState(handler);
     const previous = state.mask;
     const variantChanged = !isSameMaskVariant(previous, mask);
@@ -273,6 +303,7 @@ export class UIPlaneRegistry {
     if (state.transparency === transparency) {
       return;
     }
+    this.revisionInternal++;
 
     state.transparency = transparency;
 
@@ -287,6 +318,7 @@ export class UIPlaneRegistry {
    * Its renderOrder is managed by the registry. Changes are pending until flush() is called.
    */
   public insertOrderedObject(object: Object3D, depth: number): void {
+    this.revisionInternal++;
     if (this.objectToDepth.has(object)) {
       throw new Error(
         `UIPlaneRegistry.insertOrderedObject: object ${object.id} is already inserted`,
@@ -313,6 +345,7 @@ export class UIPlaneRegistry {
     if (currentDepth !== depth) {
       this.objectToDepth.set(object, depth);
       this.needsFlush = true;
+      this.revisionInternal++;
     }
   }
 
@@ -320,6 +353,7 @@ export class UIPlaneRegistry {
    * Removes an ordered object; the meshes it separated merge back on flush().
    */
   public removeOrderedObject(object: Object3D): void {
+    this.revisionInternal++;
     if (!this.objectToDepth.delete(object)) {
       throw new Error(
         `UIPlaneRegistry.removeOrderedObject: object ${object.id} not found; it may be removed already`,
@@ -484,6 +518,7 @@ export class UIPlaneRegistry {
       cloneGLProperties(properties),
       transparency,
       mask,
+      this.colorOutput,
     );
     mesh.insertAt(0, properties, transform, visibility, blend, hsl, maskData);
 

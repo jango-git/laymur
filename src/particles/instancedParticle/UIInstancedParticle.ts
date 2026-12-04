@@ -1,6 +1,7 @@
 import type { InstancedBufferGeometry, ShaderMaterial, Vector2, WebGLRenderer } from "three";
 import { InstancedBufferAttribute, Mesh, StreamDrawUsage } from "three";
 
+import type { UIColorOutput } from "../../core/index.js";
 import {
   assertVaryingBudget,
   assertVertexAttributeBudget,
@@ -46,6 +47,7 @@ export class UIInstancedParticle extends Mesh {
     sources: string[],
     uniforms: Record<string, GLProperty>,
     varyings: Record<string, GLTypeInfo>,
+    colorOutput: UIColorOutput,
     expectedCapacity: number,
     private readonly capacityStep: number,
   ) {
@@ -54,6 +56,7 @@ export class UIInstancedParticle extends Mesh {
       sources,
       uniforms,
       varyings,
+      colorOutput,
     );
 
     super(instancedGeometry, shaderMaterial);

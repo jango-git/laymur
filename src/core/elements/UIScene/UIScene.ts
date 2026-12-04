@@ -20,6 +20,7 @@ import {
 import type { UIColorConfig } from "../../miscellaneous/color/UIColor.Internal.js";
 import { UIColor } from "../../miscellaneous/color/UIColor.js";
 import { UIAffineMatrix3 } from "../../miscellaneous/UIAffineMatrix3.js";
+import { withRenderTarget } from "../../miscellaneous/withRenderTarget.js";
 import source from "../../shaders/UIImage.js";
 import { DUMMY_DEFAULT_HEIGHT, DUMMY_DEFAULT_WIDTH } from "../UIDummy/UIDummy.Internal.js";
 import { UIElement } from "../UIElement/UIElement.js";
@@ -265,17 +266,16 @@ export class UIScene extends UIElement {
         this.colorInternal.setDirtyFalse();
       }
 
-      const previousRenderTarget = renderer.getRenderTarget();
       previousClearColor = renderer.getClearColor(previousClearColor);
       previousClearAlpha = renderer.getClearAlpha();
 
       renderer.setClearColor(this.clearColorInternal.getHexRGB(), this.clearColorInternal.a);
-      renderer.setRenderTarget(this.renderTarget);
-      renderer.clear(true, true, false);
-      renderer.render(this.sceneInternal, this.cameraInternal);
-
-      renderer.setRenderTarget(previousRenderTarget);
+      withRenderTarget(renderer, this.renderTarget, () => {
+        renderer.clear(true, true, false);
+        renderer.render(this.sceneInternal, this.cameraInternal);
+      });
       renderer.setClearColor(previousClearColor, previousClearAlpha);
+      this.layer.invalidate();
 
       this.clearColorInternal.setDirtyFalse();
       this.propertyDirty = false;

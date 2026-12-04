@@ -110,6 +110,8 @@ export class UIEmitter extends UIAnchor {
   private seedInternal: number;
   /** Particles spawned since the seed was set; picks the seed of the next particle */
   private spawnedCount = 0;
+  /** Whether the last frame showed particles, so that the frame clearing them is drawn too */
+  private particlesShown = false;
   /** Emitter position at the end of the last frame, where the emission of this frame starts */
   private previousX: number;
   private previousY: number;
@@ -187,6 +189,7 @@ export class UIEmitter extends UIAnchor {
       renderingSources,
       collectedUniforms,
       collectedProperties,
+      this.layer.sceneWrapper.colorOutput,
       options.expectedCapacity ?? EMITTER_DEFAULT_EXPECTED_CAPACITY,
       options.capacityStep ?? EMITTER_DEFAULT_CAPACITY_STEP,
     );
@@ -277,8 +280,11 @@ export class UIEmitter extends UIAnchor {
   /** Color blending of the particles with what is drawn under them */
   public set blendMode(value: UIBlendMode) {
     assertNotDestroyed(this, "element", "UIEmitter.blendMode");
-    this.blendModeInternal = value;
-    this.mesh.setBlendFactor(blendModeToFactor(value));
+    if (this.blendModeInternal !== value) {
+      this.blendModeInternal = value;
+      this.mesh.setBlendFactor(blendModeToFactor(value));
+      this.layer.invalidate();
+    }
   }
 
   /** Coordinate space of particle positions. Live particles keep their place on the layer. */
@@ -604,6 +610,12 @@ export class UIEmitter extends UIAnchor {
   /** Places the particles and uploads them once the frame has changed everything it changes */
   private readonly onSynchronizing = (): void => {
     this.updateDepth();
+
+    const particlesShown = this.mesh.instanceCount > 0 && this.mesh.visible;
+    if (particlesShown || this.particlesShown) {
+      this.layer.invalidate();
+    }
+    this.particlesShown = particlesShown;
 
     if (this.mesh.instanceCount === 0) {
       return;

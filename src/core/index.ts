@@ -76,7 +76,13 @@ export type {
   UILayerOptions,
   UILayerOrientation,
 } from "./layers/UILayer/UILayer.Internal.js";
+export type { UILayerSetup } from "./layers/UILayer/UILayer.Internal.js";
 export { UILayer } from "./layers/UILayer/UILayer.js";
+export type { UILayerPlaneOptions } from "./layers/UITextureLayer/UILayerPlane.Internal.js";
+export { UILayerPlane } from "./layers/UITextureLayer/UILayerPlane.js";
+export type { UITextureLayerOptions } from "./layers/UITextureLayer/UITextureLayer.Internal.js";
+export { UITextureLayer } from "./layers/UITextureLayer/UITextureLayer.js";
+export { UITextureLayerMaterial } from "./layers/UITextureLayer/UITextureLayerMaterial.js";
 export type {
   UIViewportLayerInputEventData,
   UIViewportLayerOptions,
@@ -110,6 +116,7 @@ export { UITextureMask } from "./miscellaneous/mask/UITextureMask.js";
 export { UIProgressMaskFunction } from "./miscellaneous/mask-function/UIProgressMaskFunction.js";
 export { UIProgressMaskFunctionCircular } from "./miscellaneous/mask-function/UIProgressMaskFunctionCircular.js";
 export { UIProgressMaskFunctionDirectional } from "./miscellaneous/mask-function/UIProgressMaskFunctionDirectional.js";
+export { patchSRGBOutput } from "./miscellaneous/material-patch/patchSRGBOutput.js";
 export type { Vector2Like } from "./miscellaneous/math.js";
 export type { UIMicroConfig } from "./miscellaneous/micro/UIMicro.Internal.js";
 export { UIMicroAnchorMode } from "./miscellaneous/micro/UIMicro.Internal.js";
@@ -167,6 +174,7 @@ export type {
 export { UITextureView } from "./miscellaneous/texture/UITextureView.js";
 export { UIAffineMatrix3 } from "./miscellaneous/UIAffineMatrix3.js";
 export { UIBlendMode } from "./miscellaneous/UIBlendMode.js";
+export { UIColorOutput } from "./miscellaneous/UIColorOutput.js";
 export { UIExpression } from "./miscellaneous/UIExpression.js";
 export { isUIModeInteractive, isUIModeVisible, UIMode } from "./miscellaneous/UIMode.js";
 export { UIOrientation } from "./miscellaneous/UIOrientation.js";

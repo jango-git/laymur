@@ -11,22 +11,26 @@ import type { UIMask } from "../../miscellaneous/mask/UIMask.js";
 import type { UIPlaneElement } from "../../miscellaneous/shared.js";
 import { isUIModeInteractive, isUIModeVisible } from "../../miscellaneous/UIMode.js";
 import { UIPriority } from "../../miscellaneous/UIPriority.js";
+import { withRenderTarget } from "../../miscellaneous/withRenderTarget.js";
 import type { UIInputWrapperView } from "../../wrappers/UIInputWrapper/UIInputWrapper.Internal.js";
 import { UIInputWrapper } from "../../wrappers/UIInputWrapper/UIInputWrapper.js";
 import type { UISceneWrapperView } from "../../wrappers/UISceneWrapper/UISceneWrapper.Internal.js";
 import { UISceneWrapper } from "../../wrappers/UISceneWrapper/UISceneWrapper.js";
 import type { UISolverWrapperView } from "../../wrappers/UISolverWrapper/UISolverWrapper.Internal.js";
 import { UISolverWrapper } from "../../wrappers/UISolverWrapper/UISolverWrapper.js";
+import { UIAbandonedPointers } from "./UIAbandonedPointers.js";
 import type {
   UIAspectRange,
   UILayerCompilation,
   UILayerMode,
   UILayerOptions,
   UILayerOrientation,
+  UILayerSetup,
 } from "./UILayer.Internal.js";
 import {
   calculateLayerOrientation,
   copyValidAspectRange,
+  LAYER_DEFAULT_COLOR_OUTPUT,
   LAYER_DEFAULT_MODE,
   LAYER_DEFAULT_NAME,
   LAYER_DEFAULT_SIZE,
@@ -46,6 +50,8 @@ export abstract class UILayer implements UIPlaneElement {
   public readonly hVariable: number;
 
   protected readonly inputWrapperInternal = new UIInputWrapper();
+  /** Pointers the layer cancelled while pressed, see UIAbandonedPointers */
+  protected readonly abandonedPointers = new UIAbandonedPointers();
   private readonly solverWrapperInternal = new UISolverWrapper((constraints) => {
     this.reportRejectedConstraints(constraints);
   });
@@ -64,6 +70,7 @@ export abstract class UILayer implements UIPlaneElement {
   private readonly signalResizedInternal = new Ferrsign3<number, number, UILayer>();
   private readonly signalContextLostInternal = new Ferrsign1<UILayer>();
   private readonly signalContextRestoredInternal = new Ferrsign1<UILayer>();
+  private readonly signalDestroyedInternal = new Ferrsign1<UILayer>();
 
   private readonly signalConstraintAddedInternal = new Ferrsign2<UILayer, UIConstraint>();
   private readonly signalConstraintRemovedInternal = new Ferrsign2<UILayer, UIConstraint>();
@@ -76,10 +83,9 @@ export abstract class UILayer implements UIPlaneElement {
 
   /**
    * @param options Layer configuration
-   * @param orientation Orientation the subclass sized the layer for; classified from the size if
-   *   omitted
+   * @param setup How the subclass draws and sizes the layer
    */
-  constructor(options: Partial<UILayerOptions>, orientation?: UILayerOrientation) {
+  constructor(options: Partial<UILayerOptions>, setup: UILayerSetup = {}) {
     if (process.env.NODE_ENV !== "production" && options.width !== undefined) {
       assertValidPositiveNumber(options.width, "UILayer.constructor.options.width");
     }
@@ -91,7 +97,11 @@ export abstract class UILayer implements UIPlaneElement {
     const width = options.width ?? LAYER_DEFAULT_SIZE;
     const height = options.height ?? LAYER_DEFAULT_SIZE;
 
-    this.sceneWrapperInternal = new UISceneWrapper(width, height);
+    this.sceneWrapperInternal = new UISceneWrapper(
+      width,
+      height,
+      setup.colorOutput ?? LAYER_DEFAULT_COLOR_OUTPUT,
+    );
     this.name = options.name ?? LAYER_DEFAULT_NAME;
     this.modeInternal = options.mode ?? LAYER_DEFAULT_MODE;
     const squareAspectRange = options.squareAspectRange ?? null;
@@ -99,7 +109,7 @@ export abstract class UILayer implements UIPlaneElement {
       squareAspectRange === null
         ? null
         : copyValidAspectRange(squareAspectRange, "UILayer.constructor.options.squareAspectRange");
-    this.orientationInternal = orientation ?? this.calculateOrientation(width, height);
+    this.orientationInternal = setup.orientation ?? this.calculateOrientation(width, height);
 
     this.xVariable = this.solverWrapperInternal.createVariable(0, UIPriority.P0);
     this.yVariable = this.solverWrapperInternal.createVariable(0, UIPriority.P0);
@@ -243,6 +253,11 @@ export abstract class UILayer implements UIPlaneElement {
     return this.signalContextRestoredInternal;
   }
 
+  /** Signal fired once the layer is destroyed, with its elements, constraints and masks */
+  public get signalDestroyed(): FerrsignView1<UILayer> {
+    return this.signalDestroyedInternal;
+  }
+
   /**
    * Signal fired when a constraint is added. It fires from the base constructor, before the
    * fields of the subclass are set: read them no sooner than in a microtask or on the next frame.
@@ -285,6 +300,16 @@ export abstract class UILayer implements UIPlaneElement {
     return this.pixelDensityInternal;
   }
 
+  /** Grows with every change of the scene and every {@link invalidate} */
+  protected get sceneRevision(): number {
+    return this.sceneWrapperInternal.revision;
+  }
+
+  /** Sum of the versions of the textures the planes sample, as of the last flush */
+  protected get sceneTextureVersion(): number {
+    return this.sceneWrapperInternal.textureVersion;
+  }
+
   /**
    * Updates visibility and interactivity mode. A layer that stops taking input cancels the
    * pressed pointers: their releases would never arrive.
@@ -324,22 +349,42 @@ export abstract class UILayer implements UIPlaneElement {
     this.signalCompilingInternal.emit(
       {
         compileScene: (scene, camera, renderTarget): void => {
-          const previousRenderTarget = renderer.getRenderTarget();
-          renderer.setRenderTarget(renderTarget);
-          try {
-            pending.push(compileObject(renderer, scene, camera));
-          } finally {
-            renderer.setRenderTarget(previousRenderTarget);
-          }
+          pending.push(
+            withRenderTarget(renderer, renderTarget, () => compileObject(renderer, scene, camera)),
+          );
         },
       },
       this,
     );
 
     if (!this.destroyed) {
-      pending.push(this.sceneWrapperInternal.compile(renderer));
+      pending.push(this.compileLayerScene(renderer));
     }
     return Promise.all(pending).then(() => undefined);
+  }
+
+  /**
+   * Marks the content of the layer as changed. A layer drawn only when its content changes, such
+   * as `UITextureLayer`, then draws on its next render. Changes made through elements and
+   * `sceneWrapper` and uploads of the textures of elements are noticed without it: call it for
+   * content that changes otherwise, such as an object of your own changed without
+   * `sceneWrapper` or a render target your code draws into, shown by an element. A layer drawn
+   * every frame ignores it.
+   */
+  public invalidate(): void {
+    this.sceneWrapperInternal.invalidate();
+  }
+
+  /**
+   * Cancels every pressed and hovering pointer, for its elements and for the layer, as when the
+   * window loses focus. No release of those pointers is reported: a press stays cancelled until
+   * it ends.
+   */
+  public cancelPointers(): void {
+    this.inputWrapperInternal.cancelPointers((x, y, identifier) => {
+      this.abandonedPointers.abandon(identifier);
+      this.reportPointerCancelledByLayer(x, y, identifier);
+    });
   }
 
   /**
@@ -359,7 +404,9 @@ export abstract class UILayer implements UIPlaneElement {
     }
     this.destroyMasksUsingSource(this);
     this.destroyConstraints(() => true);
+    this.abandonedPointers.clear();
     this.sceneWrapperInternal.destroy();
+    this.signalDestroyedInternal.emit(this);
   }
 
   /**
@@ -506,18 +553,39 @@ export abstract class UILayer implements UIPlaneElement {
       if (this.destroyed) {
         return;
       }
-      this.sceneWrapperInternal.render(renderer);
+      this.drawLayerScene(renderer);
     }
   }
 
   /**
-   * Cancels every pressed pointer, for its elements and for the layer: no release of those
-   * pointers will be reported.
+   * Draws the scene of the layer into the current render target, after the elements wrote
+   * their state into it. A subclass drawing elsewhere or not every frame overrides it.
    */
-  protected cancelPointers(): void {
-    this.inputWrapperInternal.cancelPointers((x, y, identifier) => {
-      this.reportPointerCancelledByLayer(x, y, identifier);
-    });
+  protected drawLayerScene(renderer: WebGLRenderer): void {
+    this.renderScene(renderer, false);
+  }
+
+  /**
+   * Compiles the programs of the scene of the layer, for the current render target. A subclass
+   * drawing into another target binds it and calls the base.
+   * @returns Resolves once the programs are ready
+   */
+  protected compileLayerScene(renderer: WebGLRenderer): Promise<void> {
+    return this.sceneWrapperInternal.compile(renderer);
+  }
+
+  /**
+   * Draws the scene of the layer into the current render target.
+   * @param clearColor Whether the color is cleared to transparent black first, as for a texture
+   *   of the layer alone; otherwise only depth and stencil are cleared
+   */
+  protected renderScene(renderer: WebGLRenderer, clearColor: boolean): void {
+    this.sceneWrapperInternal.render(renderer, clearColor);
+  }
+
+  /** Applies the pending changes of the planes to the scene */
+  protected flushScene(): void {
+    this.sceneWrapperInternal.flush();
   }
 
   /**
@@ -581,8 +649,8 @@ export abstract class UILayer implements UIPlaneElement {
   }
 
   /**
-   * Called for each pointer the layer cancels, before its elements are told: the subclass that
-   * takes the input reports the cancel to the users of the layer.
+   * Called for each pointer the layer cancels, before its elements are told. A subclass taking
+   * the input itself reports the cancel to the users of the layer here.
    * @param x Last known horizontal position in layer coordinates
    * @param y Last known vertical position in layer coordinates
    * @param identifier Pointer identifier
