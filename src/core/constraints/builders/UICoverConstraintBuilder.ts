@@ -16,23 +16,19 @@ export class UICoverConstraintBuilder {
    * Creates cover layout constraints.
    * @param passive Container element
    * @param active Content element that covers container
-   * @param options Cover configuration
-   * @returns Created constraints
    */
   public static build(
     passive: UIPlaneElement,
     active: UIPlaneElement & UILayerElement,
     options: Partial<UICoverConstraintBuilderOptions> = {},
   ): {
-    /** Aspect constraint if keepActiveAspect is true */
+    /** Present when `keepActiveAspect` is true */
     activeAspectConstraint?: UIAspectConstraint;
-    /** Horizontal position constraint */
     xConstraint: UIHorizontalDistanceConstraint;
-    /** Vertical position constraint */
     yConstraint: UIVerticalDistanceConstraint;
-    /** Width constraint (ensures coverage) */
+    /** Active width greater than or equal to passive width */
     widthConstraint: UIHorizontalProportionConstraint;
-    /** Height constraint (ensures coverage) */
+    /** Active height equal to passive height at priority P1 */
     heightConstraint: UIVerticalProportionConstraint;
   } {
     if (process.env.NODE_ENV !== "production" && options.anchorH !== undefined) {

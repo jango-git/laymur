@@ -51,7 +51,6 @@ export class UICanvasSurface {
     this.textureInternal.needsUpdate = true;
   }
 
-  /** Texture showing the canvas */
   public get texture(): CanvasTexture {
     return this.textureInternal;
   }

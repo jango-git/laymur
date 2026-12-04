@@ -21,8 +21,8 @@ import { UIBehaviorModule } from "./UIBehaviorModule.js";
  * motion blur of sparks and streaks.
  *
  * Sets the rotation every frame, so torque has no effect. The length is derived from the Y scale,
- * so the module composes with any scale source: put it after `UISpawnRandomScale` or
- * `UIBehaviorScaleOverLife` in the sequence. A particle at rest keeps its rotation.
+ * so put the module after `UISpawnRandomScale` or `UIBehaviorScaleOverLife` in the sequence. A
+ * particle at rest keeps its rotation.
  */
 export class UIBehaviorAlignToVelocity extends UIBehaviorModule<{ builtin: "Matrix4" }> {
   public readonly requiredProperties = { builtin: "Matrix4" } as const;
@@ -31,9 +31,9 @@ export class UIBehaviorAlignToVelocity extends UIBehaviorModule<{ builtin: "Matr
   private aspectInternal: number;
 
   /**
-   * @param stretch - Seconds of motion added to the length: the length grows by speed * stretch
-   * @param aspect - Width/height ratio at rest, the same as given to the scale module. Accepts
-   * number or texture
+   * @param stretch - Seconds of motion added to the length, which grows by speed * stretch
+   * @param aspect - Width to height ratio at rest, the same as given to the scale module, as a
+   * number or taken from a texture
    * @param rotationOffset - Angle in radians added to the direction, for sprites drawn along
    * another axis
    */

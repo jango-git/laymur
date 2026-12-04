@@ -1,6 +1,5 @@
 import type { UILayerOptions } from "../UILayer/UILayer.Internal.js";
 
-/** Configuration for texture layer */
 export interface UITextureLayerOptions extends UILayerOptions {
   /**
    * Texture pixels per layer unit. Text and canvas-drawn elements rasterize at this density.

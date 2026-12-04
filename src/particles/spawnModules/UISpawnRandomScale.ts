@@ -14,9 +14,8 @@ import {
 import { UISpawnModule } from "./UISpawnModule.js";
 
 /**
- * Assigns random scale to particles.
- *
- * Base scale is chosen uniformly from the range. Aspect ratio is applied to X scale.
+ * Assigns each particle a scale picked uniformly from a range. The range sets the Y scale, and the
+ * X scale is the Y scale times the aspect ratio.
  */
 export class UISpawnRandomScale extends UISpawnModule<{ builtin: "Matrix4" }> {
   public requiredProperties = { builtin: "Matrix4" } as const;
@@ -24,8 +23,8 @@ export class UISpawnRandomScale extends UISpawnModule<{ builtin: "Matrix4" }> {
   private aspectInternal: number;
 
   /**
-   * @param scale - Base scale range. Accepts number, tuple, or range object
-   * @param aspect - Width/height ratio. Accepts number or texture
+   * @param scale - Range of the Y scale
+   * @param aspect - Width to height ratio, given as a number or taken from a texture
    */
   constructor(scale: UIRangeConfig = { min: 50, max: 100 }, aspect: UIAspectConfig = 1) {
     super();
@@ -36,7 +35,7 @@ export class UISpawnRandomScale extends UISpawnModule<{ builtin: "Matrix4" }> {
     assertValidPositiveNumber(this.aspectInternal, "UISpawnRandomScale.constructor.aspect");
   }
 
-  /** Base scale range */
+  /** Range of the Y scale */
   public get scale(): UIRange {
     return this.scaleInternal;
   }
@@ -46,7 +45,7 @@ export class UISpawnRandomScale extends UISpawnModule<{ builtin: "Matrix4" }> {
     return this.aspectInternal;
   }
 
-  /** Base scale range */
+  /** Range of the Y scale */
   public set scale(value: UIRangeConfig) {
     this.scaleInternal = resolveUIRangeConfig(value);
     assertValidPositiveNumber(this.scaleInternal.min, "UISpawnRandomScale.scale.min");

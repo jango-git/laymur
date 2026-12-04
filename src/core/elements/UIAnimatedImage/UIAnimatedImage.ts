@@ -1,6 +1,6 @@
 import type { FerrsignView0, FerrsignView2 } from "ferrsign";
 import { Ferrsign0, Ferrsign2 } from "ferrsign";
-import type { Matrix3, WebGLRenderer } from "three";
+import type { Matrix3 } from "three";
 
 import type { UILayer } from "../../layers/UILayer/UILayer.js";
 import {
@@ -33,6 +33,10 @@ export class UIAnimatedImage extends UIElement {
   private timeScaleInternal: number;
   private loopModeInternal: UIAnimatedImageLoopMode;
   private readonly textureTransform: Matrix3;
+  private appliedColorVersion = 0;
+  private appliedTextureVersion = 0;
+  private appliedUVTransformVersion = 0;
+  private appliedTrimVersion = 0;
 
   private isPlaying = false;
   private sequenceFrameIndex = 0;
@@ -44,26 +48,24 @@ export class UIAnimatedImage extends UIElement {
   private readonly signalStoppedInternal = new Ferrsign0();
   private readonly signalFrameChangedInternal = new Ferrsign2<number, UIAnimatedImage>();
 
-  /**
-   * Creates a new UIAnimatedImage instance.
-   *
-   * Defaults size to first frame dimensions if width and height not provided.
-   *
-   * @param layer - Layer containing this element
-   * @param sequence - Array of textures forming animation
-   * @param options - Configuration options
-   */
+  /** Width and height default to the size of the first frame */
   constructor(
     layer: UILayer,
     sequence: UITextureConfig[],
     options: Partial<UIAnimatedImageOptions> = {},
   ) {
     assertNonEmptySequence(sequence, "UIAnimatedImage.constructor.sequence");
+    if (options.frameRate !== undefined) {
+      assertValidPositiveNumber(options.frameRate, "UIAnimatedImage.constructor.options.frameRate");
+    }
+    if (options.timeScale !== undefined) {
+      assertValidNumber(options.timeScale, "UIAnimatedImage.constructor.options.timeScale");
+    }
     const color = new UIColor(options.color);
     const uiTextures = sequence.map((textureConfig) => new UITextureView(textureConfig));
 
     const frame = uiTextures[0];
-    // A copy: the caller may pass the same options to several elements
+    /* Copied, since the caller may pass the same options to several elements */
     options = {
       ...options,
       width: options.width ?? frame.width,
@@ -89,6 +91,11 @@ export class UIAnimatedImage extends UIElement {
     this.frameRateInternal = options.frameRate ?? ANIMATED_IMAGE_DEFAULT_FRAME_RATE;
     this.timeScaleInternal = options.timeScale ?? ANIMATED_IMAGE_DEFAULT_TIME_SCALE;
     this.loopModeInternal = options.loopMode ?? ANIMATED_IMAGE_DEFAULT_LOOP_MODE;
+    assertValidPositiveNumber(
+      this.frameRateInternal,
+      "UIAnimatedImage.constructor.options.frameRate",
+    );
+    assertValidNumber(this.timeScaleInternal, "UIAnimatedImage.constructor.options.timeScale");
 
     this.subscribeSequenceEvents();
 
@@ -112,17 +119,19 @@ export class UIAnimatedImage extends UIElement {
     return this.frameRateInternal;
   }
 
-  /** Loop behavior */
   public get loopMode(): UIAnimatedImageLoopMode {
     return this.loopModeInternal;
   }
 
-  /** Animation frames as readonly array */
+  /** Animation frames. Setting them stops playback. */
   public get sequence(): readonly UITextureView[] {
     return this.sequenceInternal;
   }
 
-  /** Index of the displayed frame in the sequence */
+  /**
+   * Index of the displayed frame in the sequence. Once it is set, playback goes on from this
+   * frame, its time within the frame reset.
+   */
   public get frameIndex(): number {
     return this.sequenceFrameIndex;
   }
@@ -137,7 +146,7 @@ export class UIAnimatedImage extends UIElement {
     return this.signalPlayedInternal;
   }
 
-  /** Signal fired when animation pauses */
+  /** Signal fired when animation pauses, also when playback with no looping reaches the end */
   public get signalPaused(): FerrsignView0 {
     return this.signalPausedInternal;
   }
@@ -149,30 +158,26 @@ export class UIAnimatedImage extends UIElement {
 
   /**
    * Signal fired with the new frame index when the displayed frame changes. Playback fires it
-   * at most once per layer frame, on `UILayer.signalRendering`, so a mask frame set from it is
+   * at most once per layer frame, on `UILayer.signalUpdating`, so a mask frame set from it is
    * drawn together with the new frame.
    */
   public get signalFrameChanged(): FerrsignView2<number, UIAnimatedImage> {
     return this.signalFrameChangedInternal;
   }
 
-  /** Multiplicative tint. Alpha channel controls opacity. */
   public set color(value: UIColorConfig) {
     this.colorInternal.set(value);
   }
 
-  /** Animation speed in frames per second */
   public set frameRate(value: number) {
     assertValidPositiveNumber(value, "UIAnimatedImage.frameRate");
     this.frameRateInternal = value;
   }
 
-  /** Loop behavior */
   public set loopMode(value: UIAnimatedImageLoopMode) {
     this.loopModeInternal = value;
   }
 
-  /** Replaces animation frames. Stops playback. */
   public set sequence(sequence: UITextureConfig[]) {
     assertNonEmptySequence(sequence, "UIAnimatedImage.sequence");
     this.stop();
@@ -180,7 +185,7 @@ export class UIAnimatedImage extends UIElement {
     const newLength = sequence.length;
     const currentLength = this.sequenceInternal.length;
 
-    // Kept subscribed while set, so that the element follows the size of the new first frame
+    /* Kept subscribed while set, so that the element follows the size of the new first frame */
     for (let i = 0; i < Math.min(newLength, currentLength); i++) {
       this.sequenceInternal[i].set(sequence[i]);
     }
@@ -199,11 +204,7 @@ export class UIAnimatedImage extends UIElement {
     }
   }
 
-  /**
-   * Index of the displayed frame in the sequence. Playback goes on from this frame, its time
-   * within the frame reset.
-   * @throws If the index is not an integer within the sequence
-   */
+  /** @throws If the index is not an integer within the sequence */
   public set frameIndex(value: number) {
     assertValidNonNegativeInteger(value, "UIAnimatedImage.frameIndex");
     if (value >= this.sequenceInternal.length) {
@@ -215,7 +216,6 @@ export class UIAnimatedImage extends UIElement {
     this.setFrameIndex(value);
   }
 
-  /** Playback speed multiplier. Can be negative for reverse playback. */
   public set timeScale(value: number) {
     assertValidNumber(value, "UIAnimatedImage.timeScale");
     this.timeScaleInternal = value;
@@ -247,62 +247,21 @@ export class UIAnimatedImage extends UIElement {
     }
   }
 
-  /** Frees resources of the animated image */
   protected override destroyInternal(): void {
     this.unsubscribeSequenceEvents();
     super.destroyInternal();
   }
 
-  protected override onWillRender(renderer: WebGLRenderer, deltaTime: number): void {
+  protected override onUpdate(deltaTime: number): void {
     const previousFrameIndex = this.sequenceFrameIndex;
 
     if (this.isPlaying && this.timeScaleInternal !== 0) {
-      this.accumulatedTime += deltaTime * this.timeScaleInternal;
+      this.accumulatedTime += deltaTime * Math.abs(this.timeScaleInternal);
       const frameDuration = 1 / this.frameRateInternal;
-      const sequenceLength = this.sequenceInternal.length;
-      const lastFrameIndex = sequenceLength - 1;
-
-      if (this.timeScaleInternal > 0) {
-        while (this.accumulatedTime >= frameDuration) {
-          this.accumulatedTime -= frameDuration;
-          this.sequenceFrameIndex += 1;
-
-          if (this.sequenceFrameIndex >= sequenceLength) {
-            if (this.loopModeInternal === UIAnimatedImageLoopMode.LOOP) {
-              this.sequenceFrameIndex = 0;
-            } else if (this.loopModeInternal === UIAnimatedImageLoopMode.PING_PONG) {
-              this.sequenceFrameIndex = lastFrameIndex;
-              this.timeScaleInternal = -this.timeScaleInternal;
-            } else {
-              this.sequenceFrameIndex = lastFrameIndex;
-              this.isPlaying = false;
-              this.signalPausedInternal.emit();
-              break;
-            }
-          }
-
-          this.currentFrameIndexDirty = true;
-        }
-      } else {
-        while (this.accumulatedTime <= -frameDuration) {
-          this.accumulatedTime += frameDuration;
-          this.sequenceFrameIndex -= 1;
-
-          if (this.sequenceFrameIndex < 0) {
-            if (this.loopModeInternal === UIAnimatedImageLoopMode.LOOP) {
-              this.sequenceFrameIndex = lastFrameIndex;
-            } else if (this.loopModeInternal === UIAnimatedImageLoopMode.PING_PONG) {
-              this.sequenceFrameIndex = 0;
-              this.timeScaleInternal = -this.timeScaleInternal;
-            } else {
-              this.sequenceFrameIndex = 0;
-              this.isPlaying = false;
-              this.signalPausedInternal.emit();
-              break;
-            }
-          }
-
-          this.currentFrameIndexDirty = true;
+      while (this.accumulatedTime >= frameDuration) {
+        this.accumulatedTime -= frameDuration;
+        if (!this.stepFrame()) {
+          break;
         }
       }
     }
@@ -311,39 +270,44 @@ export class UIAnimatedImage extends UIElement {
       this.signalFrameChangedInternal.emit(this.sequenceFrameIndex, this);
     }
 
-    super.onWillRender(renderer, deltaTime);
+    super.onUpdate(deltaTime);
   }
 
   protected override setPlaneTransform(): void {
     let properties: Record<string, UIProperty> | undefined;
 
-    if (this.colorInternal.dirty) {
+    if (this.colorInternal.version !== this.appliedColorVersion) {
       properties ??= {};
       properties["color"] = this.colorInternal;
-      this.colorInternal.setDirtyFalse();
+      this.appliedColorVersion = this.colorInternal.version;
     }
 
     const frame = this.sequenceInternal[this.sequenceFrameIndex];
-    if (frame.textureDirty || this.currentFrameIndexDirty) {
+    if (frame.textureVersion !== this.appliedTextureVersion || this.currentFrameIndexDirty) {
       properties ??= {};
       properties["texture"] = frame.texture;
-      frame.setTextureDirtyFalse();
+      this.appliedTextureVersion = frame.textureVersion;
     }
 
-    if (frame.uvTransformDirty || this.currentFrameIndexDirty) {
+    if (
+      frame.uvTransformVersion !== this.appliedUVTransformVersion ||
+      this.currentFrameIndexDirty
+    ) {
       properties ??= {};
       properties["textureTransform"] = frame.calculateUVTransform(this.textureTransform);
-      frame.setUVTransformDirtyFalse();
+      this.appliedUVTransformVersion = frame.uvTransformVersion;
     }
 
     if (properties) {
       this.sceneWrapper.setProperties(this.planeHandler, properties);
     }
 
-    const isTransformDirty =
-      this.currentFrameIndexDirty || this.micro.dirty || frame.trimDirty || this.placementDirty;
+    const transformChanged =
+      this.currentFrameIndexDirty ||
+      frame.trimVersion !== this.appliedTrimVersion ||
+      this.placementChanged;
 
-    if (isTransformDirty) {
+    if (transformChanged) {
       const micro = this.micro;
       const textureTrim = scaleTrim(frame.trim, this.width, this.height, frame.width, frame.height);
 
@@ -371,10 +335,34 @@ export class UIAnimatedImage extends UIElement {
       );
 
       this.currentFrameIndexDirty = false;
-      this.micro.setDirtyFalse();
-      frame.setTrimDirtyFalse();
-      this.setPlacementDirtyFalse();
+      this.appliedTrimVersion = frame.trimVersion;
+      this.recordPlacement();
     }
+  }
+
+  /**
+   * Moves one frame in the playback direction, handling the ends of the sequence by loop mode
+   * @returns False once playback stopped at the end of the sequence
+   */
+  private stepFrame(): boolean {
+    const direction = this.timeScaleInternal > 0 ? 1 : -1;
+    const lastFrameIndex = this.sequenceInternal.length - 1;
+    let next = this.sequenceFrameIndex + direction;
+    if (next < 0 || next > lastFrameIndex) {
+      if (this.loopModeInternal === UIAnimatedImageLoopMode.LOOP) {
+        next = direction > 0 ? 0 : lastFrameIndex;
+      } else if (this.loopModeInternal === UIAnimatedImageLoopMode.PING_PONG) {
+        this.timeScaleInternal = -this.timeScaleInternal;
+        next = Math.min(Math.max(this.sequenceFrameIndex - direction, 0), lastFrameIndex);
+      } else {
+        this.isPlaying = false;
+        this.signalPausedInternal.emit();
+        return false;
+      }
+    }
+    this.sequenceFrameIndex = next;
+    this.currentFrameIndexDirty = true;
+    return true;
   }
 
   private setFrameIndex(value: number): void {

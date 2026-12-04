@@ -4,15 +4,12 @@ import { UIArea } from "./UIArea.js";
 /** Rectangular interaction area with rounded corners */
 export class UIAreaRoundedRectangle extends UIArea {
   /**
-   * Creates rounded rectangular area.
-   *
-   * Radius clamped to half of smallest dimension.
-   *
    * @param x - X position in normalized coordinates (0 to 1)
    * @param y - Y position in normalized coordinates (0 to 1)
    * @param width - Width in normalized coordinates (0 to 1)
    * @param height - Height in normalized coordinates (0 to 1)
-   * @param radius - Corner radius in normalized coordinates (0 to 1)
+   * @param radius - Corner radius in normalized coordinates (0 to 1). The area uses at most half
+   * of the smaller side.
    */
   constructor(
     public x: number,
@@ -27,7 +24,6 @@ export class UIAreaRoundedRectangle extends UIArea {
     assertValidNonNegativeNumber(width, "UIAreaRoundedRectangle.constructor.width");
     assertValidNonNegativeNumber(height, "UIAreaRoundedRectangle.constructor.height");
     assertValidNonNegativeNumber(radius, "UIAreaRoundedRectangle.constructor.radius");
-    this.radius = Math.min(radius, Math.min(width, height) / 2);
   }
 
   public contains(pointX: number, pointY: number): boolean {
@@ -42,10 +38,11 @@ export class UIAreaRoundedRectangle extends UIArea {
       return false;
     }
 
-    const cornerLeft = left + this.radius;
-    const cornerRight = right - this.radius;
-    const cornerTop = top + this.radius;
-    const cornerBottom = bottom - this.radius;
+    const radius = Math.min(this.radius, this.width / 2, this.height / 2);
+    const cornerLeft = left + radius;
+    const cornerRight = right - radius;
+    const cornerTop = top + radius;
+    const cornerBottom = bottom - radius;
 
     if (pointX >= cornerLeft && pointX <= cornerRight) {
       return true;
@@ -72,6 +69,6 @@ export class UIAreaRoundedRectangle extends UIArea {
 
     const deltaX = pointX - centerX;
     const deltaY = pointY - centerY;
-    return deltaX * deltaX + deltaY * deltaY <= this.radius * this.radius;
+    return deltaX * deltaX + deltaY * deltaY <= radius * radius;
   }
 }

@@ -16,9 +16,8 @@ const LTR_PATTERN = /[A-Za-z\u00C0-\u058F\u0900-\u1FFF\u2C00-\uD7FF]/;
 const NUMBER_PATTERN = /[0-9]/;
 
 /**
- * Detects the strong directional class of a text.
- * Implements a simplified UAX#9 P2: the first strong character wins.
- * @param text Text to inspect
+ * Detects the strong directional class of a text by a simplified UAX#9 P2, where the first
+ * strong character wins.
  * @returns Directional class, neutral when no strong character is present
  */
 function detectStrongClass(text: string): number {
@@ -39,10 +38,8 @@ function detectStrongClass(text: string): number {
 /**
  * Finds the directional class of the closest non neutral chunk.
  * @param textChunks Chunks of a single line
- * @param index Index to start from
- * @param step Search direction
+ * @param step Search direction, 1 or -1
  * @param fallback Class returned when no strong chunk is found
- * @returns Directional class of the closest strong chunk
  */
 function findStrongNeighbourClass(
   textChunks: UITextChunk[],
@@ -61,7 +58,6 @@ function findStrongNeighbourClass(
 
 /**
  * Reverses a closed range of chunks in place.
- * @param textChunks Chunks to modify
  * @param from First index of the range
  * @param to Last index of the range
  */
@@ -78,8 +74,6 @@ function reverseChunkRange(textChunks: UITextChunk[], from: number, to: number):
 /**
  * Detects the directional class used to order a chunk among its neighbours.
  * Digit only chunks are ordered left to right in both paragraph directions.
- * @param text Chunk text
- * @returns Directional class of the chunk
  */
 export function detectBidiClass(text: string): number {
   const strongClass = detectStrongClass(text);
@@ -92,8 +86,8 @@ export function detectBidiClass(text: string): number {
 }
 
 /**
- * Detects the paragraph direction of the content.
- * Implements a simplified UAX#9 P2/P3: the first strong character of the content wins.
+ * Detects the paragraph direction of the content by a simplified UAX#9 P2/P3, where the first
+ * strong character of the content wins.
  * @param textSpans Text spans in logical order
  * @returns Whether the paragraph reads right to left
  */

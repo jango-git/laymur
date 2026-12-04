@@ -11,7 +11,6 @@ export enum UIAnimatedImageLoopMode {
   PING_PONG = 2,
 }
 
-/** Configuration options for UIAnimatedImage */
 export interface UIAnimatedImageOptions extends UIElementOptions {
   /** Multiplicative tint */
   color: UIColorConfig;
@@ -19,7 +18,6 @@ export interface UIAnimatedImageOptions extends UIElementOptions {
   frameRate: number;
   /** Playback speed multiplier. Can be negative for reverse playback. */
   timeScale: number;
-  /** Loop behavior */
   loopMode: UIAnimatedImageLoopMode;
   /** Whether to start playing immediately */
   playByDefault: boolean;

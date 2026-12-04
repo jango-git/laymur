@@ -7,9 +7,8 @@ import { buildColorOverVelocitySource } from "../shaders/UIRenderingColorOverVel
 import { UIRenderingModule } from "./UIRenderingModule.js";
 
 /**
- * Colors particles based on velocity magnitude.
- *
- * Maps velocity from 0 to maxVelocity across the color gradient.
+ * Colors particles along a gradient by speed, from 0 to `maxVelocity`. Faster particles keep the
+ * last color.
  */
 export class UIRenderingColorOverVelocity extends UIRenderingModule {
   public override readonly requiredProperties: Record<string, UIPropertyName> = {
@@ -19,8 +18,8 @@ export class UIRenderingColorOverVelocity extends UIRenderingModule {
   public readonly source: string;
 
   /**
-   * @param colors - Color gradient from slow to fast
-   * @param maxVelocity - Velocity mapped to final color
+   * @param colors - Gradient stops, evenly spaced from speed 0 to `maxVelocity`
+   * @param maxVelocity - Speed that takes the last color, greater than 0
    */
   constructor(colors: UIColor[], maxVelocity: number) {
     super();

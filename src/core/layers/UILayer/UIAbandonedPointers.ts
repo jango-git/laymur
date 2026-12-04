@@ -1,6 +1,6 @@
 /**
- * Pointers a layer cancelled while pressed. Such a press stays cancelled until it ends: its moves
- * would bring it back over the elements, while its release is not reported.
+ * Pointers a layer cancelled while pressed. Such a press stays cancelled until it ends, since its
+ * moves would bring it back over the elements while its release is not reported.
  * @internal
  */
 export class UIAbandonedPointers {

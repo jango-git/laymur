@@ -40,6 +40,8 @@ export { UIAnchor } from "./elements/UIAnchor/UIAnchor.js";
 export type { UIAnimatedImageOptions } from "./elements/UIAnimatedImage/UIAnimatedImage.Internal.js";
 export { UIAnimatedImageLoopMode } from "./elements/UIAnimatedImage/UIAnimatedImage.Internal.js";
 export { UIAnimatedImage } from "./elements/UIAnimatedImage/UIAnimatedImage.js";
+export type { UIDrawnElementOptions } from "./elements/UIDrawnElement/UIDrawnElement.Internal.js";
+export { UIDrawnElement } from "./elements/UIDrawnElement/UIDrawnElement.js";
 export type { UIDummyOptions, UIInputEventData } from "./elements/UIDummy/UIDummy.Internal.js";
 export { UIDummy } from "./elements/UIDummy/UIDummy.js";
 export type { UIElementOptions } from "./elements/UIElement/UIElement.Internal.js";
@@ -56,6 +58,12 @@ export { UIImage } from "./elements/UIImage/UIImage.js";
 export type { UINineSliceOptions } from "./elements/UINineSlice/UINineSlice.Internal.js";
 export { UINineSliceRegionMode } from "./elements/UINineSlice/UINineSlice.Internal.js";
 export { UINineSlice } from "./elements/UINineSlice/UINineSlice.js";
+export type {
+  UIContentRect,
+  UIObjectElementOptions,
+} from "./elements/UIObjectElement/UIObjectElement.Internal.js";
+export { UIObjectFitMode } from "./elements/UIObjectElement/UIObjectElement.Internal.js";
+export { UIObjectElement } from "./elements/UIObjectElement/UIObjectElement.js";
 export type { UIProgressOptions } from "./elements/UIProgress/UIProgress.Internal.js";
 export { UIProgress } from "./elements/UIProgress/UIProgress.js";
 export type { UISceneOptions } from "./elements/UIScene/UIScene.Internal.js";
@@ -69,25 +77,28 @@ export {
   UITextResizeMode,
 } from "./elements/UIText/UIText.Internal.js";
 export { UIText } from "./elements/UIText/UIText.js";
+export { UIFixedSizeLayer } from "./layers/UIFixedSizeLayer/UIFixedSizeLayer.js";
 export type {
   UIAspectRange,
   UILayerCompilation,
+  UILayerInputEventData,
   UILayerMode,
   UILayerOptions,
   UILayerOrientation,
 } from "./layers/UILayer/UILayer.Internal.js";
 export type { UILayerSetup } from "./layers/UILayer/UILayer.Internal.js";
 export { UILayer } from "./layers/UILayer/UILayer.js";
+export type { UIScenePointerTarget } from "./layers/UIScenePointerInput/UIScenePointerInput.js";
+export { UIScenePointerInput } from "./layers/UIScenePointerInput/UIScenePointerInput.js";
 export type { UILayerPlaneOptions } from "./layers/UITextureLayer/UILayerPlane.Internal.js";
 export { UILayerPlane } from "./layers/UITextureLayer/UILayerPlane.js";
 export type { UITextureLayerOptions } from "./layers/UITextureLayer/UITextureLayer.Internal.js";
 export { UITextureLayer } from "./layers/UITextureLayer/UITextureLayer.js";
 export { UITextureLayerMaterial } from "./layers/UITextureLayer/UITextureLayerMaterial.js";
-export type {
-  UIViewportLayerInputEventData,
-  UIViewportLayerOptions,
-} from "./layers/UIViewportLayer/UIViewportLayer.Internal.js";
+export type { UIViewportLayerOptions } from "./layers/UIViewportLayer/UIViewportLayer.Internal.js";
 export { UIViewportLayer } from "./layers/UIViewportLayer/UIViewportLayer.js";
+export type { UIWorldLayerOptions } from "./layers/UIWorldLayer/UIWorldLayer.Internal.js";
+export { UIWorldLayer } from "./layers/UIWorldLayer/UIWorldLayer.js";
 export { UIArea } from "./miscellaneous/area/UIArea.js";
 export { UIAreaCircle } from "./miscellaneous/area/UIAreaCircle.js";
 export { UIAreaPolygon } from "./miscellaneous/area/UIAreaPolygon.js";
@@ -106,7 +117,6 @@ export type { UIInsetsConfig } from "./miscellaneous/insets/UIInsets.Internal.js
 export { UIInsets } from "./miscellaneous/insets/UIInsets.js";
 export type { UIMaskOptions } from "./miscellaneous/mask/UIMask.Internal.js";
 export { UIMask } from "./miscellaneous/mask/UIMask.js";
-export { UIMaskMaterialPatch } from "./miscellaneous/mask/UIMaskMaterialPatch.js";
 export type { UIShapeMaskOptions } from "./miscellaneous/mask/UIShapeMask.Internal.js";
 export { UIMaskShape } from "./miscellaneous/mask/UIShapeMask.Internal.js";
 export { UIShapeMask } from "./miscellaneous/mask/UIShapeMask.js";
@@ -116,7 +126,6 @@ export { UITextureMask } from "./miscellaneous/mask/UITextureMask.js";
 export { UIProgressMaskFunction } from "./miscellaneous/mask-function/UIProgressMaskFunction.js";
 export { UIProgressMaskFunctionCircular } from "./miscellaneous/mask-function/UIProgressMaskFunctionCircular.js";
 export { UIProgressMaskFunctionDirectional } from "./miscellaneous/mask-function/UIProgressMaskFunctionDirectional.js";
-export { patchSRGBOutput } from "./miscellaneous/material-patch/patchSRGBOutput.js";
 export type { Vector2Like } from "./miscellaneous/math.js";
 export type { UIMicroConfig } from "./miscellaneous/micro/UIMicro.Internal.js";
 export { UIMicroAnchorMode } from "./miscellaneous/micro/UIMicro.Internal.js";

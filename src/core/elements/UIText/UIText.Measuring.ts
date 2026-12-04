@@ -6,12 +6,6 @@ import { detectBidiClass, reorderChunksVisually } from "./UIText.Bidi.js";
 import type { UIChunkMetrics, UITextChunk, UITextLine, UITextSize } from "./UIText.Interfaces.js";
 import { UITextLineBox } from "./UIText.Internal.js";
 
-/**
- * Applies font of a resolved style to a canvas context.
- * Shared by measuring and rendering so both stay in sync.
- * @param context Canvas context to configure
- * @param textStyle Resolved text style
- */
 export function applyFontStyle(
   context: UICanvasRenderingContext2D,
   textStyle: UIResolvedTextStyle,
@@ -20,43 +14,32 @@ export function applyFontStyle(
 }
 
 /**
- * Splits text into renderable chunks.
- * No-break spaces stay inside words, so a line never breaks at them.
- * @param text Text to split
- * @returns Array of words, spaces, and newlines
+ * Splits text into words, single whitespace characters and newlines. No-break spaces stay inside
+ * words, so a line never breaks at them.
  */
 export function splitTextIntoChunks(text: string): string[] {
   return text.match(/(?:\S|[\u00A0\u2007\u202F])+|\s/g) ?? [];
 }
 
 /**
- * Checks whether a chunk is a breakable space, which may end a line and is not drawn there.
- * @param textChunk Chunk to check
- * @returns True for a single breakable whitespace character other than a newline
+ * Whether a chunk is a single whitespace character other than a newline, a breakable space that
+ * may end a line and is not drawn there
  */
 function isBreakableSpace(textChunk: UITextChunk): boolean {
   return textChunk.text !== "\n" && /^\s$/.test(textChunk.text);
 }
 
 /**
- * Rounds an overhang up. A negative or missing value means none, so a line never gets narrower
- * than its advances.
- * @param value Overhang in pixels
- * @returns Overhang in whole pixels, at least 0
+ * Rounds an overhang up to whole pixels. A negative or missing value means none, so a line never
+ * gets narrower than its advances.
  */
 function ceilOverhang(value: number): number {
   return value > 0 ? Math.ceil(value) : 0;
 }
 
 /**
- * Measures single text chunk.
  * With `UITextLineBox.FONT` the chunk reaches the ascent and descent of its font, or further
  * where its glyphs do. A browser without font metrics measures the glyphs.
- * @param context Canvas context for measurement
- * @param text Chunk text
- * @param textStyle Resolved text style
- * @param lineBox What the height of the chunk follows
- * @returns Chunk metrics
  */
 export function measureTextChunk(
   context: UICanvasRenderingContext2D,
@@ -102,14 +85,11 @@ export function measureTextChunk(
 }
 
 /**
- * Builds a line from its chunks in logical order.
- * The width spans the glyphs, not only their advances: the left overhang of the visually first
- * chunk and the right overhang of the visually last one are part of it, so italic and swash
- * glyphs at the line edges are not cut.
+ * Builds a line from its chunks in logical order. The width spans the glyphs, not only their
+ * advances. The left overhang of the visually first chunk and the right overhang of the visually
+ * last one are part of it, so italic and swash glyphs at the line edges are not cut.
  * @param chunks Chunks of the line without trailing spaces
  * @param emptyLineHeight Line height used when the line has no chunks
- * @param isRTL Whether the paragraph reads right to left
- * @returns Text line
  */
 function buildTextLine(chunks: UITextChunk[], emptyLineHeight: number, isRTL: boolean): UITextLine {
   if (chunks.length === 0) {
@@ -152,9 +132,8 @@ function buildTextLine(chunks: UITextChunk[], emptyLineHeight: number, isRTL: bo
 }
 
 /**
- * Removes breakable spaces from the end of a line.
- * @param chunks Chunks of the line in logical order
- * @returns The same chunks without trailing spaces
+ * Removes breakable spaces from the end of a line
+ * @returns The given array if there are none
  */
 function trimTrailingSpaces(chunks: UITextChunk[]): UITextChunk[] {
   let end = chunks.length;
@@ -171,9 +150,6 @@ function trimTrailingSpaces(chunks: UITextChunk[]): UITextChunk[] {
  * Spaces at the start of the text and after a newline are kept. A newline always ends a line,
  * so two newlines in a row leave an empty line.
  * @param maxWidth Maximum line width in pixels
- * @param textChunks Measured text chunks
- * @param isRTL Whether the paragraph reads right to left
- * @returns Array of text lines
  */
 export function buildTextLines(
   maxWidth: number,
@@ -226,10 +202,8 @@ export function buildTextLines(
 }
 
 /**
- * Calculates total text size from lines.
- * The box spans from the ascent of the first line to the descent of the last one.
- * @param lines Text lines
- * @returns Total width and height
+ * Calculates the total size of the lines. The box spans from the ascent of the first line to the
+ * descent of the last one.
  */
 export function calculateTextSize(lines: UITextLine[]): UITextSize {
   if (lines.length === 0) {
@@ -249,12 +223,8 @@ export function calculateTextSize(lines: UITextLine[]): UITextSize {
 
 /**
  * Builds measured text chunks from spans.
- * @param context Canvas context for measurement
- * @param textSpans Text spans with styles
  * @param commonStyle Fallback style
- * @param isRTL Whether the paragraph reads right to left
  * @param lineBox What the height of a line follows
- * @returns Measured text chunks
  */
 export function buildTextChunks(
   context: UICanvasRenderingContext2D,
@@ -286,11 +256,8 @@ export function buildTextChunks(
 }
 
 /**
- * Calculates text layout parameters.
- * @param textChunks Measured text chunks
+ * Lays the chunks out into lines and measures their total size.
  * @param maxLineWidth Maximum line width in pixels
- * @param isRTL Whether the paragraph reads right to left
- * @returns Lines and total size
  */
 export function calculateTextContentParameters(
   textChunks: UITextChunk[],

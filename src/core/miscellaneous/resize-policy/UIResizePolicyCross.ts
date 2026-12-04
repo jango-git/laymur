@@ -10,8 +10,6 @@ export class UIResizePolicyCross extends UIResizePolicy {
   private fixedLongerSideSquareInternal: number | null;
 
   /**
-   * Creates cross resize policy.
-   *
    * @param fixedWidthLandscape - Target width when landscape
    * @param fixedHeightPortrait - Target height when portrait
    * @param fixedLongerSideSquare - Target length of the longer side when square. The portrait
@@ -53,7 +51,7 @@ export class UIResizePolicyCross extends UIResizePolicy {
     return this.fixedHeightPortraitInternal;
   }
 
-  /** Target length of the longer side when square; null for the portrait rule */
+  /** Target length of the longer side when square, null for the portrait rule */
   public get fixedLongerSideSquare(): number | null {
     return this.fixedLongerSideSquareInternal;
   }
@@ -76,7 +74,7 @@ export class UIResizePolicyCross extends UIResizePolicy {
     }
   }
 
-  /** Target length of the longer side when square; null for the portrait rule */
+  /** Target length of the longer side when square, null for the portrait rule */
   public set fixedLongerSideSquare(value: number | null) {
     if (value !== null) {
       assertValidPositiveNumber(value, "UIResizePolicyCross.fixedLongerSideSquare");

@@ -19,11 +19,6 @@ import {
   GRAPHICS_DEFAULT_WIDTH,
 } from "./UIGraphics.Internal.js";
 
-/**
- * Bounds of a list of points.
- * @param points Points to bound
- * @returns Box around the points
- */
 function boundPoints(points: readonly Vector2Like[]): UIPaintBox {
   let minX = Infinity;
   let minY = Infinity;
@@ -40,9 +35,7 @@ function boundPoints(points: readonly Vector2Like[]): UIPaintBox {
 
 /**
  * Copies points, so later changes of the given objects do not change the shape.
- * @param points Points to copy
  * @param subject Name of the method, used in errors
- * @returns Copied points
  */
 function copyPoints(points: readonly Vector2Like[], subject: string): Vector2Like[] {
   return points.map((point) => {
@@ -54,7 +47,6 @@ function copyPoints(points: readonly Vector2Like[], subject: string): Vector2Lik
 
 /**
  * Adds lines through points to the current path, from the first point on.
- * @param context Path to add to
  * @param points Points in order, at least one
  */
 function tracePoints(context: CanvasPath, points: readonly Vector2Like[]): void {
@@ -78,12 +70,7 @@ export class UIGraphics extends UICanvasElement {
   private readonly shapes: UIGraphicsShape[] = [];
   private shapesDirty = true;
 
-  /**
-   * Creates a new UIGraphics instance.
-   *
-   * @param layer - Layer containing this element
-   * @param options - Configuration options. The width and height also set the drawing box.
-   */
+  /** The width and height of the options also set the size of the drawing box */
   constructor(layer: UILayer, options?: Partial<UIGraphicsOptions>) {
     super(layer, "UIGraphics.constructor", options);
     this.contentWidth = options?.width ?? GRAPHICS_DEFAULT_WIDTH;
@@ -91,9 +78,8 @@ export class UIGraphics extends UICanvasElement {
   }
 
   /**
-   * Removes all shapes. Optionally fills the drawing box.
-   *
-   * @param fill - Color or gradient filling the box after clearing
+   * Removes all shapes
+   * @param fill Color or gradient filling the box after clearing
    */
   public clear(fill?: UIPaintConfig): this {
     this.shapes.length = 0;
@@ -104,7 +90,6 @@ export class UIGraphics extends UICanvasElement {
     return this;
   }
 
-  /** Draws a rectangle */
   public drawRect(
     x: number,
     y: number,
@@ -123,8 +108,7 @@ export class UIGraphics extends UICanvasElement {
 
   /**
    * Draws a rectangle with rounded corners. Each radius is clamped to half of the shorter side.
-   *
-   * @param radius - One radius for all corners, or four from the top left clockwise
+   * @param radius One radius for all corners, or four from the top left clockwise
    */
   public drawRoundedRect(
     x: number,
@@ -160,7 +144,6 @@ export class UIGraphics extends UICanvasElement {
     });
   }
 
-  /** Draws a circle */
   public drawCircle(x: number, y: number, radius: number, style: UIGraphicsStyle): this {
     assertValidNumber(x, "UIGraphics.drawCircle.x");
     assertValidNumber(y, "UIGraphics.drawCircle.y");
@@ -174,9 +157,8 @@ export class UIGraphics extends UICanvasElement {
   /**
    * Draws an arc of a circle. A fill covers the part cut off by the chord between its ends.
    * Gradients are laid over the bounds of the whole circle.
-   *
-   * @param startAngle - Start angle in radians, clockwise from the right
-   * @param endAngle - End angle in radians, clockwise from the right
+   * @param startAngle Start angle in radians, clockwise from the right
+   * @param endAngle End angle in radians, clockwise from the right
    */
   public drawArc(
     x: number,
@@ -197,11 +179,7 @@ export class UIGraphics extends UICanvasElement {
     });
   }
 
-  /**
-   * Draws a closed polygon. Needs at least three points.
-   *
-   * @param points - Corners in order
-   */
+  /** Draws a closed polygon through the points in order. Fewer than three draw nothing. */
   public drawPolygon(points: readonly Vector2Like[], style: UIGraphicsStyle): this {
     if (points.length < 3) {
       return this;
@@ -213,11 +191,7 @@ export class UIGraphics extends UICanvasElement {
     });
   }
 
-  /**
-   * Draws connected line segments. Needs at least two points.
-   *
-   * @param points - Points in order
-   */
+  /** Draws connected line segments through the points in order. Fewer than two draw nothing. */
   public drawPolyline(points: readonly Vector2Like[], stroke: UIGraphicsStrokeConfig): this {
     if (points.length < 2) {
       return this;

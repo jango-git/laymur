@@ -8,15 +8,14 @@ import type {
 import { Mesh, Texture } from "three";
 
 import { assertVaryingBudget, assertVertexAttributeBudget } from "../../asserts.js";
-import type { UIColorOutput } from "../../UIColorOutput.js";
 import type { UITransparencyMode } from "../../UITransparencyMode.js";
-import type { GLProperty, HSLAdjustment, PlaneMaskVariant } from "../shared.js";
+import type { GLProperty, HSLAdjustment, PlaneLayerOutput, PlaneMaskVariant } from "../shared.js";
 import {
   arePropertiesPartiallyCompatible,
   cloneGLProperties,
   isSameMaskVariant,
   resolvePropertyUniform,
-  TRANSFORM_ZINDEX_OFFSET,
+  TRANSFORM_DEPTH_OFFSET,
 } from "../shared.js";
 import {
   buildMaterial,
@@ -41,12 +40,12 @@ const TEMP_FIELD_VALUES = new Float32Array(16);
 /**
  * Instanced shader plane mesh for batched rendering.
  *
- * Operates on indices, not handlers. Registry manages handler->index mapping.
- * Elements are ordered by zIndex (ascending) within the buffer.
+ * Operates on indices, not handlers. The registry maps handlers to indices. Elements are
+ * ordered by ascending depth within the buffer.
  *
  * Per-instance data (the builtin transform, visibility, blend and HSL plus every instantiable
  * property) is packed into as few vertex attributes as possible, see
- * UIGenericInstancedPlane.Layout.ts. The zIndex is read back from the packed transform.
+ * UIGenericInstancedPlane.Layout.ts. The depth is read back from the packed transform.
  *
  * A masked plane is a separate shader variant with the fields of its mask program added, and
  * a textured program samples one texture per plane. Unmasked planes pay nothing for masking.
@@ -58,7 +57,7 @@ export class UIGenericInstancedPlane extends Mesh {
   public readonly source: string;
   public readonly transparency: UITransparencyMode;
   public readonly mask: PlaneMaskVariant | null;
-  private readonly colorOutput: UIColorOutput;
+  private readonly layerOutput: PlaneLayerOutput;
   private readonly instancedGeometry: InstancedBufferGeometry;
   private readonly shaderMaterial: ShaderMaterial;
   private readonly properties: Record<string, GLProperty>;
@@ -73,8 +72,8 @@ export class UIGenericInstancedPlane extends Mesh {
   /** Fields of the mask program with their offsets in the packed mask data */
   private readonly maskFields: readonly { field: PackedField; offset: number }[];
 
-  private readonly zIndexAttributeIndex: number;
-  private readonly zIndexComponentOffset: number;
+  private readonly depthAttributeIndex: number;
+  private readonly depthComponentOffset: number;
 
   private readonly vertexAttributeCount: number;
   private readonly vertexAttributeSubject: string;
@@ -88,7 +87,7 @@ export class UIGenericInstancedPlane extends Mesh {
     properties: Record<string, GLProperty>,
     transparency: UITransparencyMode,
     mask: PlaneMaskVariant | null,
-    colorOutput: UIColorOutput,
+    layerOutput: PlaneLayerOutput,
     initialCapacity: number = INITIAL_CAPACITY,
   ) {
     const uniformProperties: Record<string, GLProperty> = {};
@@ -111,18 +110,17 @@ export class UIGenericInstancedPlane extends Mesh {
       layout,
       transparency,
       mask,
-      colorOutput,
+      layerOutput,
     );
 
     super(instancedGeometry, shaderMaterial);
 
     this.frustumCulled = false;
     this.matrixAutoUpdate = false;
-    this.matrixWorldAutoUpdate = false;
 
     this.source = source;
     this.transparency = transparency;
-    this.colorOutput = colorOutput;
+    this.layerOutput = layerOutput;
     this.mask =
       mask === null ? null : { program: mask.program, samplerTexture: mask.samplerTexture };
     this.instancedGeometry = instancedGeometry;
@@ -145,16 +143,16 @@ export class UIGenericInstancedPlane extends Mesh {
     }
     this.maskFields = maskFields;
 
-    const zIndexColumn = this.transformField.columns.find(
+    const depthColumn = this.transformField.columns.find(
       ({ sourceOffset, size }) =>
-        sourceOffset <= TRANSFORM_ZINDEX_OFFSET && TRANSFORM_ZINDEX_OFFSET < sourceOffset + size,
+        sourceOffset <= TRANSFORM_DEPTH_OFFSET && TRANSFORM_DEPTH_OFFSET < sourceOffset + size,
     );
-    if (zIndexColumn === undefined) {
-      throw new Error(`UIGenericInstancedPlane.constructor: transform layout lacks the zIndex`);
+    if (depthColumn === undefined) {
+      throw new Error(`UIGenericInstancedPlane.constructor: transform layout lacks the depth`);
     }
-    this.zIndexAttributeIndex = zIndexColumn.attributeIndex;
-    this.zIndexComponentOffset =
-      zIndexColumn.componentOffset + TRANSFORM_ZINDEX_OFFSET - zIndexColumn.sourceOffset;
+    this.depthAttributeIndex = depthColumn.attributeIndex;
+    this.depthComponentOffset =
+      depthColumn.componentOffset + TRANSFORM_DEPTH_OFFSET - depthColumn.sourceOffset;
 
     this.vertexAttributeCount =
       Object.keys(INSTANCED_PLANE_GEOMETRY.attributes).length + layout.attributeSizes.length;
@@ -185,7 +183,6 @@ export class UIGenericInstancedPlane extends Mesh {
     this.shaderMaterial.uniformsNeedUpdate = true;
   }
 
-  /** Current number of active instances */
   public get instancesCount(): number {
     return this.instancesCountInternal;
   }
@@ -207,8 +204,14 @@ export class UIGenericInstancedPlane extends Mesh {
   }
 
   /**
-   * Insert instance at given index. Elements at [index..end) are shifted right.
+   * Never hit. The planes are instances the geometry does not hold, so a raycaster of the scene
+   * the layer is shown in would hit the base quad instead.
    */
+  public override raycast(): void {
+    return;
+  }
+
+  /** Elements at [index, end) are shifted right */
   public insertAt(
     index: number,
     properties: Record<string, GLProperty>,
@@ -243,9 +246,7 @@ export class UIGenericInstancedPlane extends Mesh {
     this.instancedGeometry.instanceCount = this.instancesCountInternal;
   }
 
-  /**
-   * Remove instance at given index. Elements at [index+1..end) are shifted left.
-   */
+  /** Elements at [index + 1, end) are shifted left */
   public removeAt(index: number): void {
     if (index < 0 || index >= this.instancesCountInternal) {
       throw new Error(
@@ -261,7 +262,6 @@ export class UIGenericInstancedPlane extends Mesh {
     this.instancedGeometry.instanceCount = this.instancesCountInternal;
   }
 
-  /** Update properties at given index */
   public setPropertiesAt(index: number, properties: Record<string, GLProperty>): void {
     if (index < 0 || index >= this.instancesCountInternal) {
       throw new Error(
@@ -272,7 +272,6 @@ export class UIGenericInstancedPlane extends Mesh {
     this.writeProperties(index, properties);
   }
 
-  /** Update transform at given index */
   public setTransformAt(index: number, transform: Matrix4): void {
     if (index < 0 || index >= this.instancesCountInternal) {
       throw new Error(
@@ -283,7 +282,6 @@ export class UIGenericInstancedPlane extends Mesh {
     this.writeField(index, this.transformField, transform.elements);
   }
 
-  /** Update visibility at given index */
   public setVisibilityAt(index: number, visible: boolean): void {
     if (index < 0 || index >= this.instancesCountInternal) {
       throw new Error(
@@ -294,7 +292,7 @@ export class UIGenericInstancedPlane extends Mesh {
     this.writeVisibility(index, visible);
   }
 
-  /** Update blend factor at given index (1 = normal over, 0 = additive) */
+  /** @param blend 1 composites over the destination, 0 adds to it */
   public setBlendAt(index: number, blend: number): void {
     if (index < 0 || index >= this.instancesCountInternal) {
       throw new Error(
@@ -305,7 +303,6 @@ export class UIGenericInstancedPlane extends Mesh {
     this.writeBlend(index, blend);
   }
 
-  /** Update HSL adjustment at given index (hue in turns, saturation multiplier, lightness offset) */
   public setHSLAt(index: number, hsl: HSLAdjustment): void {
     if (index < 0 || index >= this.instancesCountInternal) {
       throw new Error(
@@ -316,7 +313,7 @@ export class UIGenericInstancedPlane extends Mesh {
     this.writeHSL(index, hsl);
   }
 
-  /** Update mask data at given index; the plane must be masked */
+  /** Throws if the plane is not masked */
   public setMaskAt(index: number, mask: Readonly<Float32Array>): void {
     if (index < 0 || index >= this.instancesCountInternal) {
       throw new Error(
@@ -327,24 +324,20 @@ export class UIGenericInstancedPlane extends Mesh {
     this.writeMask(index, mask);
   }
 
-  /** Get zIndex at given index (from transform buffer) */
-  public getZIndexAt(index: number): number {
+  public getDepthAt(index: number): number {
     if (index < 0 || index >= this.instancesCountInternal) {
       throw new Error(
-        `UIGenericInstancedPlane.getZIndexAt.index: out of bounds (index=${index}, count=${this.instancesCountInternal})`,
+        `UIGenericInstancedPlane.getDepthAt.index: out of bounds (index=${index}, count=${this.instancesCountInternal})`,
       );
     }
 
-    const attribute = this.packedAttributes[this.zIndexAttributeIndex];
+    const attribute = this.packedAttributes[this.depthAttributeIndex];
     return (attribute.array as Float32Array)[
-      index * attribute.itemSize + this.zIndexComponentOffset
+      index * attribute.itemSize + this.depthComponentOffset
     ];
   }
 
-  /**
-   * Merge another instanced plane into this one (append).
-   * Other plane becomes empty after merge.
-   */
+  /** Appends the instances of `other`, which is left empty */
   public merge(other: UIGenericInstancedPlane): void {
     if (other.layout.signature !== this.layout.signature) {
       throw new Error(`UIGenericInstancedPlane.merge.other: incompatible attribute layout`);
@@ -378,11 +371,7 @@ export class UIGenericInstancedPlane extends Mesh {
     other.instancedGeometry.instanceCount = 0;
   }
 
-  /**
-   * Split this plane at given index.
-   * Returns new plane with elements [atIndex..end).
-   * This plane keeps elements [0..atIndex).
-   */
+  /** Moves the instances [atIndex, end) into a new plane and returns it */
   public split(atIndex: number): UIGenericInstancedPlane {
     if (atIndex <= 0 || atIndex >= this.instancesCountInternal) {
       throw new Error(
@@ -397,7 +386,7 @@ export class UIGenericInstancedPlane extends Mesh {
       cloneGLProperties(this.properties),
       this.transparency,
       this.mask,
-      this.colorOutput,
+      this.layerOutput,
       tailCount,
     );
 
@@ -426,9 +415,6 @@ export class UIGenericInstancedPlane extends Mesh {
     return newPlane;
   }
 
-  /**
-   * Check if this plane can accept elements with given parameters.
-   */
   public isCompatibleWith(
     source: string,
     properties: Record<string, GLProperty>,
@@ -444,8 +430,10 @@ export class UIGenericInstancedPlane extends Mesh {
   }
 
   /**
-   * Check if another plane can be merged into this one: same shader source, transparency and
-   * mask variant, same attribute layout and the same uniform values.
+   * Whether another plane can be merged into this one. It needs the same:
+   * - shader source, transparency and mask variant
+   * - attribute layout
+   * - uniform values
    */
   public canMerge(other: UIGenericInstancedPlane): boolean {
     return (
@@ -458,13 +446,11 @@ export class UIGenericInstancedPlane extends Mesh {
     );
   }
 
-  /** Remove all instances, reset to empty state */
   public clearInstances(): void {
     this.instancesCountInternal = 0;
     this.instancedGeometry.instanceCount = 0;
   }
 
-  /** Dispose geometry, material, and clear buffers */
   public destroy(): void {
     this.instancedGeometry.dispose();
     this.shaderMaterial.dispose();
@@ -488,8 +474,10 @@ export class UIGenericInstancedPlane extends Mesh {
     }
 
     this.capacity = newCapacity;
-    // three.js caches the drawable instance count from the attribute sizes on the first render and
-    // only resets it on dispose; without this a grown plane keeps drawing the old capacity
+    /*
+     * three.js caches the drawable instance count from the attribute sizes on the first render
+     * and only resets it on dispose. Without this a grown plane keeps drawing the old capacity.
+     */
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- private three.js field
     (this.instancedGeometry as any)._maxInstanceCount = newCapacity;
   }
@@ -535,7 +523,7 @@ export class UIGenericInstancedPlane extends Mesh {
       const { value, glslTypeInfo } = properties[name];
 
       if (glslTypeInfo.instantiable) {
-        // The layout of the plane decides, so a plain Matrix3 fits an affine field too
+        /* The layout of the plane decides, so a plain Matrix3 fits an affine field too */
         const affine = this.properties[name].glslTypeInfo.affine === true;
         writePropertyToArray(value, TEMP_FIELD_VALUES, 0, affine);
         this.writeField(index, resolvePackedField(this.layout, name), TEMP_FIELD_VALUES);

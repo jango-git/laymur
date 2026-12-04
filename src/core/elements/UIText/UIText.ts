@@ -2,6 +2,7 @@ import type { FerrsignView1 } from "ferrsign";
 import { Ferrsign1 } from "ferrsign";
 
 import type { UILayer } from "../../layers/UILayer/UILayer.js";
+import { assertValidPositiveNumber } from "../../miscellaneous/asserts.js";
 import type { UICanvasRenderingContext2D } from "../../miscellaneous/canvas.js";
 import type { UIInsetsConfig } from "../../miscellaneous/insets/UIInsets.Internal.js";
 import { UIInsets } from "../../miscellaneous/insets/UIInsets.js";
@@ -45,6 +46,10 @@ export class UIText extends UICanvasElement implements UIContentAspectElement {
 
   private contentInternal: UITextSpan[] = [];
   private contentDirty = false;
+  private appliedCommonStyleVersion = -1;
+  /** Versions of the spans as of the last layout, in the order of the content */
+  private readonly appliedSpanVersions: number[] = [];
+  private appliedPaddingVersion = 0;
 
   private maxLineWidthInternal: number;
   private maxLineWidthDirty = false;
@@ -67,13 +72,6 @@ export class UIText extends UICanvasElement implements UIContentAspectElement {
   private contentAspectInternal = 1;
   private readonly signalContentAspectChangedInternal = new Ferrsign1<number>();
 
-  /**
-   * Creates a new UIText instance.
-   *
-   * @param layer - Layer containing this element
-   * @param content - Text content as string or styled spans
-   * @param options - Configuration options
-   */
   constructor(layer: UILayer, content: UITextContent, options: Partial<UITextOptions> = {}) {
     super(layer, "UIText.constructor", options);
 
@@ -82,6 +80,7 @@ export class UIText extends UICanvasElement implements UIContentAspectElement {
     this.autoPaddingVersion = this.paddingInternal.version;
     this.commonStyle = new UITextStyle(options.commonStyle);
     this.maxLineWidthInternal = options.maxLineWidth ?? TEXT_DEFAULT_MAX_LINE_WIDTH;
+    assertValidPositiveNumber(this.maxLineWidthInternal, "UIText.constructor.options.maxLineWidth");
     this.resizeModeInternal = options.resizeMode ?? TEXT_DEFAULT_RESIZE_MODE;
     this.directionInternal = options.direction ?? TEXT_DEFAULT_DIRECTION;
     this.lineBoxInternal = options.lineBox ?? TEXT_DEFAULT_LINE_BOX;
@@ -94,7 +93,10 @@ export class UIText extends UICanvasElement implements UIContentAspectElement {
     this.layout(false);
   }
 
-  /** Text content as array of styled spans */
+  /**
+   * Text content as styled spans. Set as a string, a span config or an array of them. Text without
+   * visible characters keeps the element at least 1 world unit wide and high.
+   */
   public get content(): UITextSpan[] {
     return this.contentInternal;
   }
@@ -104,7 +106,7 @@ export class UIText extends UICanvasElement implements UIContentAspectElement {
     return this.maxLineWidthInternal;
   }
 
-  /** Text padding in pixels of the style */
+  /** Text padding in pixels of the style. Setting it turns auto padding off. */
   public get padding(): UIInsets {
     return this.paddingInternal;
   }
@@ -145,10 +147,6 @@ export class UIText extends UICanvasElement implements UIContentAspectElement {
     return this.signalContentAspectChangedInternal;
   }
 
-  /**
-   * Text content as string, span config, or array. Text without visible characters keeps the
-   * element at least 1 world unit wide and high.
-   */
   public set content(value: UITextContent) {
     if (this.contentInternal !== value) {
       if (typeof value === "string") {
@@ -174,24 +172,19 @@ export class UIText extends UICanvasElement implements UIContentAspectElement {
     }
   }
 
-  /** Maximum line width before wrapping in pixels */
   public set maxLineWidth(value: number) {
+    assertValidPositiveNumber(value, "UIText.maxLineWidth");
     if (this.maxLineWidthInternal !== value) {
       this.maxLineWidthInternal = value;
       this.maxLineWidthDirty = true;
     }
   }
 
-  /** Text padding in pixels of the style. Turns auto padding off. */
   public set padding(value: UIInsetsConfig) {
     this.autoPaddingInternal = false;
     this.paddingInternal.set(value);
   }
 
-  /**
-   * Whether the padding follows the outlines and shadows of the styles. On by default, off once
-   * the padding is set by hand.
-   */
   public set autoPadding(value: boolean) {
     if (this.autoPadding !== value) {
       this.autoPaddingInternal = value;
@@ -202,7 +195,6 @@ export class UIText extends UICanvasElement implements UIContentAspectElement {
     }
   }
 
-  /** Controls how text adapts to size constraints */
   public set resizeMode(value: UITextResizeMode) {
     if (this.resizeModeInternal !== value) {
       this.resizeModeInternal = value;
@@ -210,7 +202,6 @@ export class UIText extends UICanvasElement implements UIContentAspectElement {
     }
   }
 
-  /** Base direction used for bidirectional text reordering */
   public set direction(value: UITextDirection) {
     if (this.directionInternal !== value) {
       this.directionInternal = value;
@@ -218,7 +209,6 @@ export class UIText extends UICanvasElement implements UIContentAspectElement {
     }
   }
 
-  /** What sets the height of a line */
   public set lineBox(value: UITextLineBox) {
     if (this.lineBoxInternal !== value) {
       this.lineBoxInternal = value;
@@ -246,7 +236,7 @@ export class UIText extends UICanvasElement implements UIContentAspectElement {
    * @returns True when the text was laid out again
    */
   private layout(layoutChanged: boolean): boolean {
-    if (this.checkContentDirty()) {
+    if (this.contentChanged()) {
       this.updateAutoPadding();
     }
 
@@ -260,9 +250,9 @@ export class UIText extends UICanvasElement implements UIContentAspectElement {
       this.directionDirty = false;
       this.maxLineWidthDirty = false;
       this.lineBoxDirty = false;
-      this.paddingInternal.setDirtyFalse();
+      this.appliedPaddingVersion = this.paddingInternal.version;
       this.setDimensionsDirtyFalse();
-      this.setContentDirtyFalse();
+      this.recordContent();
     }
 
     return laidOut;
@@ -274,12 +264,12 @@ export class UIText extends UICanvasElement implements UIContentAspectElement {
       !this.directionDirty &&
       !this.maxLineWidthDirty &&
       !this.lineBoxDirty &&
-      !this.paddingInternal.dirty &&
+      this.paddingInternal.version === this.appliedPaddingVersion &&
       !(
         layoutChanged &&
         this.lastWidth / this.lastHeight !== Math.round(this.width) / Math.round(this.height)
       ) &&
-      !this.checkContentDirty()
+      !this.contentChanged()
     ) {
       return false;
     }
@@ -309,12 +299,12 @@ export class UIText extends UICanvasElement implements UIContentAspectElement {
       !this.directionDirty &&
       !this.maxLineWidthDirty &&
       !this.lineBoxDirty &&
-      !this.paddingInternal.dirty &&
+      this.paddingInternal.version === this.appliedPaddingVersion &&
       !(
         layoutChanged &&
         (this.lastWidth !== Math.round(this.width) || this.lastHeight !== Math.round(this.height))
       ) &&
-      !this.checkContentDirty()
+      !this.contentChanged()
     ) {
       return false;
     }
@@ -360,7 +350,6 @@ export class UIText extends UICanvasElement implements UIContentAspectElement {
 
   /**
    * Keeps the result of a layout.
-   * @param lines Laid out lines
    * @param width Width of the content with its padding in pixels
    * @param height Height of the content with its padding in pixels
    */
@@ -370,7 +359,7 @@ export class UIText extends UICanvasElement implements UIContentAspectElement {
     this.contentHeight = Math.max(Math.round(height), TEXT_MIN_DIMENSION);
   }
 
-  /** The element size for a text size: the padding added, at least the minimum each way */
+  /** The element size for a text size, with the padding added and at least the minimum each way */
   private elementSize(textSize: UITextSize): UITextSize {
     const { left, right, top, bottom } = this.paddingInternal;
     return {
@@ -394,7 +383,7 @@ export class UIText extends UICanvasElement implements UIContentAspectElement {
   }
 
   private buildTextChunks(): UITextChunk[] {
-    if (this.directionDirty || this.lineBoxDirty || this.checkContentDirty()) {
+    if (this.directionDirty || this.lineBoxDirty || this.contentChanged()) {
       this.isRTL =
         this.directionInternal === UITextDirection.AUTO
           ? detectIsRTL(this.contentInternal)
@@ -417,19 +406,30 @@ export class UIText extends UICanvasElement implements UIContentAspectElement {
     this.lastHeight = Math.round(this.height);
   }
 
-  private checkContentDirty(): boolean {
-    return (
+  private contentChanged(): boolean {
+    const spans = this.contentInternal;
+    const appliedVersions = this.appliedSpanVersions;
+    if (
       this.contentDirty ||
-      this.commonStyle.dirty ||
-      this.content.some((span): boolean => span.dirty)
-    );
+      this.commonStyle.version !== this.appliedCommonStyleVersion ||
+      spans.length !== appliedVersions.length
+    ) {
+      return true;
+    }
+    for (let i = 0; i < spans.length; i++) {
+      if (spans[i].version !== appliedVersions[i]) {
+        return true;
+      }
+    }
+    return false;
   }
 
-  private setContentDirtyFalse(): void {
+  private recordContent(): void {
     this.contentDirty = false;
-    this.commonStyle.setDirtyFalse();
-    for (const span of this.content) {
-      span.setDirtyFalse();
+    this.appliedCommonStyleVersion = this.commonStyle.version;
+    this.appliedSpanVersions.length = 0;
+    for (const span of this.contentInternal) {
+      this.appliedSpanVersions.push(span.version);
     }
   }
 }

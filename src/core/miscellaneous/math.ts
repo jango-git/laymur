@@ -12,5 +12,5 @@ export function srgbToLinear(color: number): number {
 }
 
 export function linearToSRGB(color: number): number {
-  return color < 0.0031308 ? color * 12.92 : 1.055 * Math.pow(color, 0.41666) - 0.055;
+  return color < 0.0031308 ? color * 12.92 : 1.055 * Math.pow(color, 1 / 2.4) - 0.055;
 }

@@ -16,28 +16,23 @@ import type { UIImageOptions } from "./UIImage.Internal.js";
 
 /** Textured image element */
 export class UIImage extends UIElement implements UIContentAspectElement {
-  /** Texture displayed by this image */
   public readonly texture: UITextureView;
 
   private readonly colorInternal: UIColor;
   private readonly textureTransform: Matrix3;
+  private appliedColorVersion = 0;
+  private appliedTextureVersion = 0;
+  private appliedUVTransformVersion = 0;
+  private appliedTrimVersion = 0;
   private readonly signalContentAspectChangedInternal = new Ferrsign1<number>();
 
-  /**
-   * Creates a new UIImage instance.
-   *
-   * Defaults size to texture dimensions if width and height not provided.
-   *
-   * @param layer - Layer containing this image
-   * @param texture - Texture to display
-   * @param options - Configuration options
-   */
+  /** Width and height default to the size of the texture */
   constructor(layer: UILayer, texture: UITextureConfig, options: Partial<UIImageOptions> = {}) {
     const color = new UIColor(options.color);
     const textureView = new UITextureView(texture);
     const textureTransform = textureView.calculateUVTransform();
 
-    // A copy: the caller may pass the same options to several elements
+    /* Copied, since the caller may pass the same options to several elements */
     options = {
       ...options,
       width: options.width ?? textureView.width,
@@ -80,12 +75,10 @@ export class UIImage extends UIElement implements UIContentAspectElement {
     return this.signalContentAspectChangedInternal;
   }
 
-  /** Multiplicative tint. Alpha channel controls opacity. */
   public set color(value: UIColorConfig) {
     this.colorInternal.set(value);
   }
 
-  /** Frees resources of the image */
   protected override destroyInternal(): void {
     this.texture.signalDimensionsChanged.off(this.onTextureDimensionsChanged);
     super.destroyInternal();
@@ -94,31 +87,32 @@ export class UIImage extends UIElement implements UIContentAspectElement {
   protected override setPlaneTransform(): void {
     let properties: Record<string, UIProperty> | undefined;
 
-    if (this.colorInternal.dirty) {
+    if (this.colorInternal.version !== this.appliedColorVersion) {
       properties ??= {};
       properties["color"] = this.colorInternal;
-      this.colorInternal.setDirtyFalse();
+      this.appliedColorVersion = this.colorInternal.version;
     }
 
-    if (this.texture.textureDirty) {
+    if (this.texture.textureVersion !== this.appliedTextureVersion) {
       properties ??= {};
       properties["texture"] = this.texture.texture;
-      this.texture.setTextureDirtyFalse();
+      this.appliedTextureVersion = this.texture.textureVersion;
     }
 
-    if (this.texture.uvTransformDirty) {
+    if (this.texture.uvTransformVersion !== this.appliedUVTransformVersion) {
       properties ??= {};
       properties["textureTransform"] = this.texture.calculateUVTransform(this.textureTransform);
-      this.texture.setUVTransformDirtyFalse();
+      this.appliedUVTransformVersion = this.texture.uvTransformVersion;
     }
 
     if (properties) {
       this.sceneWrapper.setProperties(this.planeHandler, properties);
     }
 
-    const isTransformDirty = this.micro.dirty || this.texture.trimDirty || this.placementDirty;
+    const transformChanged =
+      this.texture.trimVersion !== this.appliedTrimVersion || this.placementChanged;
 
-    if (isTransformDirty) {
+    if (transformChanged) {
       const micro = this.micro;
       const textureTrim = scaleTrim(
         this.texture.trim,
@@ -150,9 +144,8 @@ export class UIImage extends UIElement implements UIContentAspectElement {
           textureTrim.bottom,
         ),
       );
-      this.micro.setDirtyFalse();
-      this.texture.setTrimDirtyFalse();
-      this.setPlacementDirtyFalse();
+      this.appliedTrimVersion = this.texture.trimVersion;
+      this.recordPlacement();
     }
   }
 

@@ -19,10 +19,8 @@ import { normalizeUIType2D } from "./UIConstraint2DBuilder.Internal.js";
 /** Builder for paired horizontal and vertical constraints */
 export class UIConstraint2DBuilder {
   /**
-   * Creates width and height constraints.
-   * @param element Element to constrain
-   * @param options Size configuration for both axes
-   * @returns Width and height constraints
+   * Creates width and height constraints. Without a size on an axis, the current size of the
+   * element on that axis.
    */
   public static size(
     element: UIPlaneElement & UILayerElement,
@@ -49,13 +47,6 @@ export class UIConstraint2DBuilder {
     };
   }
 
-  /**
-   * Creates horizontal and vertical distance constraints.
-   * @param a First element
-   * @param b Second element
-   * @param options Distance configuration for both axes
-   * @returns Horizontal and vertical distance constraints
-   */
   public static distance(
     a: UIPointElement | UIPlaneElement,
     b: UIPointElement | UIPlaneElement,
@@ -89,11 +80,7 @@ export class UIConstraint2DBuilder {
   }
 
   /**
-   * Creates horizontal and vertical proportion constraints.
-   * @param a Element with proportional dimensions
-   * @param b Target element
-   * @param options Proportion configuration for both axes
-   * @returns Horizontal and vertical proportion constraints
+   * Creates horizontal and vertical proportion constraints with size of A * proportion = size of B.
    */
   public static proportion(
     a: UIPlaneElement,
@@ -123,11 +110,7 @@ export class UIConstraint2DBuilder {
 
   /**
    * Creates horizontal and vertical interpolation constraints.
-   * @param a First element
-   * @param b Second element
    * @param c Element to position between A and B
-   * @param options Interpolation configuration for both axes
-   * @returns Horizontal and vertical interpolation constraints
    */
   public static interpolation(
     a: UIPointElement | UIPlaneElement,

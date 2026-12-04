@@ -7,10 +7,8 @@ export class UIResizePolicyCover extends UIResizePolicy {
   private rectHeightInternal: number;
 
   /**
-   * Creates cover resize policy.
-   *
-   * @param rectWidth - Target rect width
-   * @param rectHeight - Target rect height
+   * @param rectWidth - Width of the rectangle in world units
+   * @param rectHeight - Height of the rectangle in world units
    */
   constructor(rectWidth: number, rectHeight: number) {
     super();
@@ -21,17 +19,17 @@ export class UIResizePolicyCover extends UIResizePolicy {
     this.rectHeightInternal = rectHeight;
   }
 
-  /** Target rect width */
+  /** Width of the rectangle in world units */
   public get rectWidth(): number {
     return this.rectWidthInternal;
   }
 
-  /** Target rect height */
+  /** Height of the rectangle in world units */
   public get rectHeight(): number {
     return this.rectHeightInternal;
   }
 
-  /** Target rect width */
+  /** Width of the rectangle in world units */
   public set rectWidth(value: number) {
     assertValidPositiveNumber(value, "UIResizePolicyCover.rectWidth");
     if (value !== this.rectWidthInternal) {
@@ -40,7 +38,7 @@ export class UIResizePolicyCover extends UIResizePolicy {
     }
   }
 
-  /** Target rect height */
+  /** Height of the rectangle in world units */
   public set rectHeight(value: number) {
     assertValidPositiveNumber(value, "UIResizePolicyCover.rectHeight");
     if (value !== this.rectHeightInternal) {

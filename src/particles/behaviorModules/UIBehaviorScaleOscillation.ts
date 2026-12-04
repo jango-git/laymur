@@ -23,10 +23,10 @@ export type UIScaleOscillationAxis = "x" | "y";
 /**
  * Oscillates particle scale along one axis, like a paper piece turning its edge to the viewer.
  *
- * The oscillating axis is derived from the other one every frame, so the module composes with
- * any scale source: put it after `UISpawnRandomScale` or `UIBehaviorScaleOverLife` in the sequence.
- * Each particle gets its own frequency and phase. With depth 1 the scale passes through zero and
- * turns negative, which shows the mirrored back side.
+ * The oscillating axis is derived from the other one every frame, so put the module after
+ * `UISpawnRandomScale` or `UIBehaviorScaleOverLife` in the sequence. Each particle gets its own
+ * frequency and phase. With depth 1 the scale passes through zero and turns negative, which shows
+ * the mirrored back side.
  */
 export class UIBehaviorScaleOscillation extends UIBehaviorModule<{ builtin: "Matrix4" }> {
   public readonly requiredProperties = { builtin: "Matrix4" } as const;
@@ -36,10 +36,11 @@ export class UIBehaviorScaleOscillation extends UIBehaviorModule<{ builtin: "Mat
   private aspectInternal: number;
 
   /**
-   * @param axis - Axis whose scale oscillates
-   * @param frequency - Oscillations per second. Accepts number, tuple, or range object
-   * @param depth - 0 keeps the scale, 0.5 swings it between full and zero, 1 between full and mirrored
-   * @param aspect - Width/height ratio, the same as given to the scale module. Accepts number or texture
+   * @param frequency - Oscillations per second, picked per particle from the range
+   * @param depth - 0 keeps the scale, 0.5 swings it between full and zero, 1 between full and
+   * mirrored
+   * @param aspect - Width to height ratio, the same as given to the scale module, as a number or
+   * taken from a texture
    */
   constructor(
     axis: UIScaleOscillationAxis,

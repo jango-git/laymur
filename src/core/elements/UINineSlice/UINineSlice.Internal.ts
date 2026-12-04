@@ -10,7 +10,6 @@ export enum UINineSliceRegionMode {
   WORLD = 1,
 }
 
-/** Configuration options for UINineSlice */
 export interface UINineSliceOptions extends UIElementOptions {
   /** Multiplicative tint */
   color: UIColorConfig;

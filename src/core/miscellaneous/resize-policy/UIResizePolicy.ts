@@ -8,7 +8,7 @@ export abstract class UIResizePolicy {
   private versionInternal = 0;
 
   /**
-   * Bumped when a parameter of the policy changes; every layer using the policy resizes on its
+   * Bumped when a parameter of the policy changes. Every layer using the policy resizes on its
    * next render. One policy may serve several layers.
    */
   public get version(): number {
@@ -21,7 +21,7 @@ export abstract class UIResizePolicy {
   }
 
   /**
-   * Scale from screen pixels to world units: the layer is the viewport size times this value.
+   * Scale from screen pixels to world units. The layer is the viewport size times this value.
    * @param width Viewport width in pixels
    * @param height Viewport height in pixels
    * @param orientation Orientation of the layer at this size

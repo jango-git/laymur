@@ -1,11 +1,18 @@
-import { Color, MathUtils, Vector4 } from "three";
+import type { RGB } from "three";
+import { Color, MathUtils, SRGBColorSpace, Vector4 } from "three";
 
 import { assertValidNumber } from "../asserts.js";
 import { linearToSRGB, srgbToLinear } from "../math.js";
 import type { UIColorConfig, UIColorName } from "./UIColor.Internal.js";
 import { COLORS } from "./UIColor.Internal.js";
 
-/** RGBA color with RGB, HSL, hex, and named color support */
+const TEMP_RGB: RGB = { r: 0, g: 0, b: 0 };
+const HEX_STRING_PATTERN = /^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i;
+
+/**
+ * RGBA color with sRGB components, set from RGB, HSL, hex, a color name or a three.js Color.
+ * Components range from 0 to 1 and hue from 0 to 360. Values outside a range are clamped.
+ */
 export class UIColor {
   private rInternal = 1;
   private gInternal = 1;
@@ -16,51 +23,26 @@ export class UIColor {
   private sInternal = 0;
   private lInternal = 1;
 
-  private dirtyInternal = false;
+  private versionInternal = 0;
   private rgbDirty = false;
   private hslDirty = false;
 
   constructor();
-  /**
-   * @param r - Red (0-1)
-   * @param g - Green (0-1)
-   * @param b - Blue (0-1)
-   * @param a - Alpha (0-1)
-   */
-  // eslint-disable-next-line @typescript-eslint/unified-signatures -- Separate overloads make the different constructor patterns more clear
+  // eslint-disable-next-line @typescript-eslint/unified-signatures -- One overload per argument form
   constructor(r: number, g: number, b: number, a?: number);
-  /**
-   * @param colorName - Named color
-   * @param a - Alpha (0-1)
-   */
-  // eslint-disable-next-line @typescript-eslint/unified-signatures -- Separate overloads make the different constructor patterns more clear
+  // eslint-disable-next-line @typescript-eslint/unified-signatures -- One overload per argument form
   constructor(colorName: UIColorName, a?: number);
-  /**
-   * @param threeColor - Three.js Color object
-   * @param a - Alpha (0-1)
-   */
-  // eslint-disable-next-line @typescript-eslint/unified-signatures -- Separate overloads make the different constructor patterns more clear
+  // eslint-disable-next-line @typescript-eslint/unified-signatures -- One overload per argument form
   constructor(threeColor: Color, a?: number);
-  /**
-   * @param hexRGB - Hex RGB value (e.g., 0xff0000)
-   * @param a - Alpha (0-1)
-   */
-  // eslint-disable-next-line @typescript-eslint/unified-signatures -- Separate overloads make the different constructor patterns more clear
+  /** @param hexRGB - Hex RGB value, such as 0xff0000 */
+  // eslint-disable-next-line @typescript-eslint/unified-signatures -- One overload per argument form
   constructor(hexRGB: number, a?: number);
-  /**
-   * @param hexString - Hex string (e.g., "#ffffff" or "#ffffffff")
-   */
-  // eslint-disable-next-line @typescript-eslint/unified-signatures -- Separate overloads make the different constructor patterns more clear
+  /** @param hexString - Hex string, "#ffffff" or "#ffffffff" */
+  // eslint-disable-next-line @typescript-eslint/unified-signatures -- One overload per argument form
   constructor(hexString?: string);
-  /**
-   * @param uiColor - UIColor object to copy from
-   */
-  // eslint-disable-next-line @typescript-eslint/unified-signatures -- Separate overloads make the different constructor patterns more clear
+  // eslint-disable-next-line @typescript-eslint/unified-signatures -- One overload per argument form
   constructor(uiColor?: UIColor);
-  /**
-   * @param uiColorConfig - UIColorConfig object
-   */
-  // eslint-disable-next-line @typescript-eslint/unified-signatures -- Separate overloads make the different constructor patterns more clear
+  // eslint-disable-next-line @typescript-eslint/unified-signatures -- One overload per argument form
   constructor(uiColorConfig?: UIColorConfig);
   constructor(...args: unknown[]) {
     if (args.length > 0) {
@@ -300,9 +282,9 @@ export class UIColor {
     return this.lInternal;
   }
 
-  /** @internal */
-  public get dirty(): boolean {
-    return this.dirtyInternal;
+  /** Grows with every change, to compare with a value seen before */
+  public get version(): number {
+    return this.versionInternal;
   }
 
   /** Red component (0 to 1) */
@@ -313,7 +295,7 @@ export class UIColor {
     if (value !== this.rInternal) {
       this.rInternal = value;
       this.hslDirty = true;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
   }
 
@@ -325,7 +307,7 @@ export class UIColor {
     if (value !== this.gInternal) {
       this.gInternal = value;
       this.hslDirty = true;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
   }
 
@@ -337,7 +319,7 @@ export class UIColor {
     if (value !== this.bInternal) {
       this.bInternal = value;
       this.hslDirty = true;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
   }
 
@@ -347,7 +329,7 @@ export class UIColor {
     value = MathUtils.clamp(value, 0, 1);
     if (value !== this.aInternal) {
       this.aInternal = value;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
   }
 
@@ -359,7 +341,7 @@ export class UIColor {
     if (value !== this.hInternal) {
       this.hInternal = value;
       this.rgbDirty = true;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
   }
 
@@ -371,7 +353,7 @@ export class UIColor {
     if (value !== this.sInternal) {
       this.sInternal = value;
       this.rgbDirty = true;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
   }
 
@@ -383,57 +365,27 @@ export class UIColor {
     if (value !== this.lInternal) {
       this.lInternal = value;
       this.rgbDirty = true;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
   }
 
-  /** @internal */
-  public setDirtyFalse(): void {
-    this.dirtyInternal = false;
-  }
-
-  /** Sets to white (default) */
+  /** Sets to opaque white */
   public set(): this;
-  /**
-   * @param r - Red (0-1)
-   * @param g - Green (0-1)
-   * @param b - Blue (0-1)
-   * @param a - Alpha (0-1)
-   */
-  // eslint-disable-next-line @typescript-eslint/unified-signatures -- Separate overloads make the different constructor patterns more clear
+  // eslint-disable-next-line @typescript-eslint/unified-signatures -- One overload per argument form
   public set(r: number, g: number, b: number, a?: number): this;
-  /**
-   * @param colorName - Named color
-   * @param a - Alpha (0-1)
-   */
-  // eslint-disable-next-line @typescript-eslint/unified-signatures -- Separate overloads make the different constructor patterns more clear
+  // eslint-disable-next-line @typescript-eslint/unified-signatures -- One overload per argument form
   public set(colorName: UIColorName, a?: number): this;
-  /**
-   * @param threeColor - Three.js Color object
-   * @param a - Alpha (0-1)
-   */
-  // eslint-disable-next-line @typescript-eslint/unified-signatures -- Separate overloads make the different constructor patterns more clear
+  // eslint-disable-next-line @typescript-eslint/unified-signatures -- One overload per argument form
   public set(threeColor: Color, a?: number): this;
-  /**
-   * @param hexRGB - Hex RGB value (e.g., 0xff0000)
-   * @param a - Alpha (0-1)
-   */
-  // eslint-disable-next-line @typescript-eslint/unified-signatures -- Separate overloads make the different constructor patterns more clear
+  /** @param hexRGB - Hex RGB value, such as 0xff0000 */
+  // eslint-disable-next-line @typescript-eslint/unified-signatures -- One overload per argument form
   public set(hexRGB: number, a?: number): this;
-  /**
-   * @param hexString - Hex string (e.g., "#ffffff" or "#ffffffff")
-   */
-  // eslint-disable-next-line @typescript-eslint/unified-signatures -- Separate overloads make the different constructor patterns more clear
+  /** @param hexString - Hex string, "#ffffff" or "#ffffffff" */
+  // eslint-disable-next-line @typescript-eslint/unified-signatures -- One overload per argument form
   public set(hexString: string): this;
-  /**
-   * @param uiColor - UIColor object to copy from
-   */
-  // eslint-disable-next-line @typescript-eslint/unified-signatures -- Separate overloads make the different constructor patterns more clear
+  // eslint-disable-next-line @typescript-eslint/unified-signatures -- One overload per argument form
   public set(uiColor: UIColor): this;
-  /**
-   * @param uiColorConfig - UIColorConfig object
-   */
-  // eslint-disable-next-line @typescript-eslint/unified-signatures -- Separate overloads make the different constructor patterns more clear
+  // eslint-disable-next-line @typescript-eslint/unified-signatures -- One overload per argument form
   public set(uiColorConfig?: UIColorConfig): this;
   public set(...args: unknown[]): this {
     if (args.length === 0 || args[0] === undefined) {
@@ -468,7 +420,6 @@ export class UIColor {
     throw new Error("UIColor.set: cannot create color from provided arguments");
   }
 
-  /** Sets RGBA components directly */
   public setRGBA(r: number, g: number, b: number, a: number = this.aInternal): this {
     assertValidNumber(r, "UIColor.setRGBA.r");
     assertValidNumber(g, "UIColor.setRGBA.g");
@@ -490,7 +441,7 @@ export class UIColor {
       this.bInternal = b;
       this.aInternal = a;
       this.hslDirty = true;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
     return this;
   }
@@ -499,7 +450,6 @@ export class UIColor {
    * Moves toward another color by a fraction, componentwise in RGBA as the components are stored
    * (sRGB, like CSS transitions)
    *
-   * @param color - Target color
    * @param t - Fraction of the way, 0 keeps this color and 1 gives the target
    */
   public lerp(color: UIColor, t: number): this {
@@ -527,7 +477,7 @@ export class UIColor {
   /** Returns RGBA as 32-bit hex (RRGGBBAA) */
   public getHexRGBA(): number {
     this.ensureRGBUpdatedFromHSL();
-    // Unsigned: a red of 128 or more sets the sign bit
+    /* `>>> 0` keeps it unsigned, since a red of 128 or more sets the sign bit */
     return (
       ((Math.round(this.rInternal * 255) << 24) |
         (Math.round(this.gInternal * 255) << 16) |
@@ -578,7 +528,7 @@ export class UIColor {
       this.bInternal = b;
       this.aInternal = a;
       this.hslDirty = true;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
     return this;
   }
@@ -603,50 +553,23 @@ export class UIColor {
       this.bInternal = b;
       this.aInternal = a;
       this.hslDirty = true;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
     return this;
   }
 
-  /**
-   * Sets from hex string.
-   *
-   * @param hexString - Format: "#ffffff" or "#ffffffff"
-   * @throws If format invalid
-   */
+  /** Sets from "#ffffff" or "#ffffffff". Throws on any other format. */
   public setHexString(hexString: string): this {
-    if (!hexString.startsWith("#")) {
+    if (!HEX_STRING_PATTERN.test(hexString)) {
       throw new Error(
         `UIColor.setHexString.hexString: invalid hex string "${hexString}", expected "#ffffff" or "#ffffffff"`,
       );
     }
-
-    const hex = hexString.slice(1);
-
-    if (hex.length === 6) {
-      const hexNumber = parseInt(hex, 16);
-      if (isNaN(hexNumber)) {
-        throw new Error(
-          `UIColor.setHexString.hexString: invalid hex string "${hexString}", expected "#ffffff" or "#ffffffff"`,
-        );
-      }
-      return this.setHexRGB(hexNumber);
-    } else if (hex.length === 8) {
-      const hexNumber = parseInt(hex, 16);
-      if (isNaN(hexNumber)) {
-        throw new Error(
-          `UIColor.setHexString.hexString: invalid hex string "${hexString}", expected "#ffffff" or "#ffffffff"`,
-        );
-      }
-      return this.setHexRGBA(hexNumber);
-    } else {
-      throw new Error(
-        `UIColor.setHexString.hexString: invalid hex string "${hexString}", expected "#ffffff" or "#ffffffff"`,
-      );
-    }
+    const hexNumber = parseInt(hexString.slice(1), 16);
+    return hexString.length === 7 ? this.setHexRGB(hexNumber) : this.setHexRGBA(hexNumber);
   }
 
-  /** Sets from HSL values */
+  /** Hue from 0 to 360, saturation and lightness from 0 to 1 */
   public setHSL(h: number, s: number, l: number, a = this.aInternal): this {
     assertValidNumber(h, "UIColor.setHSL.h");
     assertValidNumber(s, "UIColor.setHSL.s");
@@ -668,16 +591,12 @@ export class UIColor {
       this.lInternal = l;
       this.aInternal = a;
       this.rgbDirty = true;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
     return this;
   }
 
-  /**
-   * Sets from predefined name.
-   *
-   * @throws If color name unknown
-   */
+  /** Case-insensitive. Throws on an unknown name. */
   public setColorName(colorName: UIColorName, a = this.aInternal): this {
     assertValidNumber(a, "UIColor.setColorName.a");
     a = MathUtils.clamp(a, 0, 1);
@@ -715,31 +634,16 @@ export class UIColor {
       this.bInternal = sRGBB;
       this.aInternal = a;
       this.hslDirty = true;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
 
     return this;
   }
 
-  /** Sets from Three.js Color */
   public setThreeColor(threeColor: Color, a = this.aInternal): this {
     assertValidNumber(a, "UIColor.setThreeColor.a");
-    a = MathUtils.clamp(a, 0, 1);
-    this.ensureRGBUpdatedFromHSL();
-    if (
-      threeColor.r !== this.rInternal ||
-      threeColor.g !== this.gInternal ||
-      threeColor.b !== this.bInternal ||
-      a !== this.aInternal
-    ) {
-      this.rInternal = threeColor.r;
-      this.gInternal = threeColor.g;
-      this.bInternal = threeColor.b;
-      this.aInternal = a;
-      this.hslDirty = true;
-      this.dirtyInternal = true;
-    }
-    return this;
+    threeColor.getRGB(TEMP_RGB, SRGBColorSpace);
+    return this.setRGBA(TEMP_RGB.r, TEMP_RGB.g, TEMP_RGB.b, a);
   }
 
   /** Returns CSS color string ("rgba(255, 0, 0, 1)") */
@@ -767,14 +671,10 @@ export class UIColor {
   public toThreeColor(result: Color = new Color()): Color {
     this.ensureRGBUpdatedFromHSL();
 
-    result.r = this.rInternal;
-    result.g = this.gInternal;
-    result.b = this.bInternal;
-
-    return result;
+    return result.setRGB(this.rInternal, this.gInternal, this.bInternal, SRGBColorSpace);
   }
 
-  /** Copies from another color */
+  /** A three.js Color sets alpha to 1 */
   public copy(color: UIColor | Color): this {
     if (color instanceof UIColor) {
       this.ensureRGBUpdatedFromHSL();
@@ -791,29 +691,15 @@ export class UIColor {
         this.bInternal = color.bInternal;
         this.aInternal = color.aInternal;
         this.hslDirty = true;
-        this.dirtyInternal = true;
+        this.versionInternal++;
       }
     } else {
-      this.ensureRGBUpdatedFromHSL();
-      if (
-        this.rInternal !== color.r ||
-        this.gInternal !== color.g ||
-        this.bInternal !== color.b ||
-        this.aInternal !== 1
-      ) {
-        this.rInternal = color.r;
-        this.gInternal = color.g;
-        this.bInternal = color.b;
-        this.aInternal = 1;
-        this.hslDirty = true;
-        this.dirtyInternal = true;
-      }
+      this.setThreeColor(color, 1);
     }
 
     return this;
   }
 
-  /** Returns copy of this color */
   public clone(): UIColor {
     this.ensureRGBUpdatedFromHSL();
     return new UIColor(this.rInternal, this.gInternal, this.bInternal, this.aInternal);

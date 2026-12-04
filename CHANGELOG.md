@@ -3,6 +3,114 @@
 Every notable change to laymur. Versions follow semver; while the major is 0, a minor release may
 break the API, and patch releases before 0.12.0 sometimes did too. Breaking changes are marked.
 
+## 0.33.0 - 2026-12-04
+
+### Changed
+
+- **Breaking:** `UILayer.signalRendering` is replaced by `signalUpdating(deltaTime, layer)`, and
+  `signalSynchronizing` no longer passes the renderer. Work that needs the renderer goes to the
+  new `signalPreparing(renderer, layer)`, fired right before the layer is drawn. A subclass of
+  `UIElement` overrides `onUpdate(deltaTime)` instead of `onWillRender(renderer, deltaTime)`,
+  and `onSynchronize()` takes no argument.
+- **Breaking:** `UILayerSetup` no longer takes `colorOutput`. `UIViewportLayer` keeps its
+  `colorOutput` option.
+- The pointer methods (`pressPointer`, `movePointer`, `releasePointer`, `cancelPointer`) belong
+  to every layer, not only to `UITextureLayer`.
+- **Breaking:** `signalPointerPressed`, `signalPointerMoved`, `signalPointerReleased` and
+  `signalPointerCancelled` belong to every layer, not only to `UIViewportLayer`, and fire for
+  events passed through the pointer methods too. `UIViewportLayerInputEventData` is replaced by
+  `UILayerInputEventData`, whose `layer` is a `UILayer`. A cancel carries the last position the
+  layer saw for the pointer, and none is reported for a pointer the layer never saw.
+  `cancelPointers()` and `destroy()` report every pointer the layer saw, hovering ones included.
+- `UIViewportLayer` takes presses only inside its viewport. A hovering pointer that leaves the
+  viewport is reported cancelled, and a held one is followed outside it until released.
+- `UITextureLayerMaterial.visible` keeps the value you set. The material is hidden while that
+  value is false, the layer is hidden or the layer is destroyed. Before, a change of the layer
+  mode overwrote it. `dispose()` frees only the program, and the material keeps following its
+  layer.
+- **Breaking:** `patchSRGBOutput` and `UIMaskMaterialPatch` are removed. A three.js object drawn
+  on a layer goes into a `UIObjectElement`, which follows the color output, mask and opacity of
+  the layer for its materials.
+- **Breaking:** `UIWidthDebug`, `UIHeightDebug`, `UIAspectDebug`, `UIHorizontalDistanceDebug`,
+  `UIVerticalDistanceDebug`, `UIHorizontalInterpolationDebug`, `UIVerticalInterpolationDebug`
+  and `UIConstraintDebug` are removed from `laymur/debug`. `UILayerDebug` draws every kind of
+  constraint, and its `colors` option sets the color of each kind.
+- `UILayerDebug` draws the whole layer in two draw calls and has a layer drawn only on change
+  draw again only when a shown value changed. Before, every constraint used draws of its own and
+  redrew its label every frame.
+- `compile()` of a `UIViewportLayer` applies the resize policy and the pixel ratio of the renderer
+  first, so canvas-drawn elements compile at the density they are drawn at.
+- **Breaking:** `UITextureView` has `textureVersion`, `uvTransformVersion` and `trimVersion` in
+  place of `textureDirty`, `uvTransformDirty`, `trimDirty` and `setTextureDirtyFalse()`. Each
+  grows with every change, so any number of readers can compare it with the value they saw.
+- **Breaking:** a custom `UIProgressMaskFunction` calls `markChanged()` when a property changes,
+  in place of setting `dirtyInternal`.
+- **Breaking:** `UIFitConstraintBuilder` keeps the aspect of the active element by default, as
+  `UICoverConstraintBuilder` does. `keepActiveAspect: false` gives the previous result.
+
+### Added
+
+- `UIWorldLayer`, a layer that draws its elements straight into a scene of yours, with no
+  texture and no extra pass, so objects of the scene can stand between its elements.
+  `intersectRay` and `projectLayerPosition` convert between the scene and layer coordinates.
+- `UIScenePointerInput`, which passes the pointer events of the page to a `UIWorldLayer`, or to a
+  `UITextureLayer` through its `UILayerPlane`. It ignores presses outside the element the scene
+  is drawn into and stops once the layer or the plane is destroyed.
+- `UILayerPlane.destroyed` and `UILayerPlane.signalDestroyed`.
+- `UILayer.opacity` and the `opacity` option, on every kind of layer. It fades each element on its
+  own, so overlapping elements show through each other. `UITextureLayerMaterial` follows its own
+  `opacity`, which fades the texture as a whole.
+- `UIObjectElement`, a three.js object of your own laid out as an element, with fit modes
+  `UIObjectFitMode.STRETCH` and `UIObjectFitMode.CONTAIN`. It follows the draw order, mode,
+  micro and mask of the element and the opacity of the layer, and patches its materials for
+  sRGB output. Meshes, lines, points and sprites under it are drawn in the order of the scene
+  graph. A `RawShaderMaterial` or a GLSL3 `ShaderMaterial` under it throws. In a `UIWorldLayer`,
+  `compile()` builds the programs of its materials for the lights and fog of the scene, from
+  three r158 on.
+- `UIDrawnElement`, the base of `UIElement` and `UIObjectElement`, for an element of your own
+  that writes its state into the scene on every frame through `onUpdate`, `onSynchronize` and
+  `onCompile`.
+- `UIFixedSizeLayer`, the base of `UITextureLayer` and `UIWorldLayer`, a layer sized by
+  `resize(width, height)` with `pixelsPerUnit`.
+- `UILayer.update(deltaTime)` advances a layer and writes its elements into the scene without
+  drawing, so layouts can be checked without a renderer.
+- `UIExplodedViewDebug` in `laymur/debug` shows a layer at an angle with its elements moved
+  apart by draw order. `UILayerDebug` option `showBounds` frames every element as drawn.
+- `version` on `UIColor`, `UIMicro`, `UITextStyle`, `UITextSpan` and `UIProgressMaskFunction`,
+  which grows with every change.
+- The `BUILTIN_OFFSET_*` constants in `laymur/particles`, the layout of the `builtin` property for
+  spawn modules of your own.
+
+### Fixed
+
+- A `UITextStyle` shared by spans of several texts lays all of them out again when it changes.
+  Before, only the first text updated.
+- `UIAreaRoundedRectangle` keeps its corner radius within half the smaller side also after
+  `width`, `height` or `radius` change. `radius` reads back the value given.
+- An element with `UITransparencyMode.HASH` is drawn above a translucent element under it.
+  Before, HASH elements were drawn before all translucent ones whatever their `zIndex`.
+- `UILayerPlane.destroy()` and `UITextureLayerMaterial.dispose()` after the layer was destroyed
+  no longer throw.
+- Changing the `color` of a `UIScene` no longer draws its scene again.
+- `UITextureLayerMaterial` drawn into a linear target (`outputColorSpace` of
+  `LinearSRGBColorSpace`) no longer darkens the semi-transparent pixels of the layer.
+- Drawing a texture layer while a cube render target or a mip level is bound restores that face
+  and level afterwards.
+- The type declarations compile with `skipLibCheck` off. In 0.32.0 `UILayer` referred to a
+  type the package does not ship.
+- `UIColor` built from a three.js `Color`, `copy` of one and `toThreeColor` keep the color.
+  Before, they took the linear components as sRGB, so `#808080` came out as `#373737`.
+- `UIColor` refuses a hex string with characters that are not hex digits, such as `"#12zz56"`.
+  Before, it read the digits up to the first invalid one and gave a wrong color.
+- `UIAnimatedImage` in `PING_PONG` shows the first and last frames for one frame duration. Before,
+  it showed them twice as long as the other frames.
+- `UIAnimatedImage` refuses a `frameRate` or `timeScale` option that is not a valid number, as
+  the setters do. `UIText` refuses a `maxLineWidth` that is not a positive number. `UIMicro`
+  refuses a config value that is not a finite number.
+- A `UIEmitter` stream with a `duration` spawns the particle due at its very end. Before, frame
+  times that did not sum exactly, such as ten frames of 0.1 s, lost it or spawned it a frame
+  late.
+
 ## 0.32.0 - 2026-12-04
 
 ### Changed

@@ -16,16 +16,13 @@ import type { UIAspectConstraintOptions } from "./UIAspectConstraint.Internal.js
  * keeps the current ratio of any other element.
  */
 export class UIAspectConstraint extends UISingleParameterConstraint {
-  /** Solver constraint descriptor */
   protected override readonly constraint: number;
 
-  /** Current aspect ratio */
   private aspectInternal: number;
   /** Element whose content aspect the constraint follows, null once an aspect is set */
   private followedContent: UIContentAspectElement | null = null;
 
   /**
-   * @param element Element to constrain
    * @param options Aspect configuration. Without an aspect, the content aspect of the element or
    *   its current ratio.
    */
@@ -88,7 +85,7 @@ export class UIAspectConstraint extends UISingleParameterConstraint {
     this.followedContent = null;
   }
 
-  /** Builds constraint expression: width - (height * aspect) = 0 */
+  /** width - height * aspect, constrained against 0 */
   private buildLHS(): UIExpression {
     return new UIExpression(0, [
       [this.element.wVariable, 1],

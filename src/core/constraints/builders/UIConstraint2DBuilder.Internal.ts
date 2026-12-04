@@ -2,7 +2,6 @@ import type { UIOrientation } from "../../miscellaneous/UIOrientation.js";
 import type { UIPriority } from "../../miscellaneous/UIPriority.js";
 import type { UIRelation } from "../../miscellaneous/UIRelation.js";
 
-/** Horizontal and vertical values object */
 export interface UIType2DObject<T> {
   /** Horizontal value */
   h?: T;
@@ -13,11 +12,7 @@ export interface UIType2DObject<T> {
 /** Horizontal and vertical values as object, tuple, or single value */
 export type UIType2D<T> = UIType2DObject<T> | [T, T] | T;
 
-/**
- * Normalizes UIType2D input to object form.
- * @param value Object, tuple, or single value
- * @returns Normalized object with h and v properties
- */
+/** Converts a tuple or a single value to the object form. A single value applies to both axes. */
 export function normalizeUIType2D<T>(value: UIType2D<T> | undefined): UIType2DObject<T> {
   if (value === undefined) {
     return {};
@@ -31,47 +26,34 @@ export function normalizeUIType2D<T>(value: UIType2D<T> | undefined): UIType2DOb
   return { h: value as T, v: value as T };
 }
 
-/** Base 2D constraint options */
 export interface UIConstraint2DOptions {
-  /** Priority for each axis */
   priority: UIType2D<UIPriority>;
-  /** Relation for each axis */
   relation: UIType2D<UIRelation>;
-  /** Orientation for each axis */
   orientation: UIType2D<UIOrientation>;
 }
 
-/** 2D size constraint options */
 export interface UIConstraintSize2DOptions extends UIConstraint2DOptions {
   /** Width and height */
   size: UIType2D<number>;
 }
 
-/** 2D distance constraint options */
 export interface UIConstraintDistance2DOptions extends UIConstraint2DOptions {
-  /** Anchor on element A for each axis */
   anchorA: UIType2D<number>;
-  /** Anchor on element B for each axis */
   anchorB: UIType2D<number>;
-  /** Distance for each axis */
+  /** Distance from the anchor on A to the anchor on B (B - A) */
   distance: UIType2D<number>;
 }
 
-/** 2D proportion constraint options */
 export interface UIConstraintProportion2DOptions extends UIConstraint2DOptions {
-  /** Proportion for each axis */
+  /** Multiplier in size of A * proportion = size of B */
   proportion: UIType2D<number>;
 }
 
-/** 2D interpolation constraint options */
 export interface UIConstraintInterpolation2DOptions extends UIConstraint2DOptions {
-  /** Anchor on element A for each axis */
   anchorA: UIType2D<number>;
-  /** Anchor on element B for each axis */
   anchorB: UIType2D<number>;
-  /** Anchor on element C for each axis */
   anchorC: UIType2D<number>;
-  /** Interpolation factor for each axis */
+  /** Interpolation factor (0 = A position, 1 = B position) */
   t: UIType2D<number>;
 }
 

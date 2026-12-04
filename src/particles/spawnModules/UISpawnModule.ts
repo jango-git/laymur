@@ -18,8 +18,8 @@ export abstract class UISpawnModule<
    * Initializes the particles in [instanceBegin, instanceEnd). They come zeroed, except builtin
    * scale 1 and lifetime 1 second, and with their seed set.
    * @param properties Per-particle buffers of the required properties
-   * @param randomSalt Salt for `particleRandomStream`: random values of the module are
-   * independent of those of other modules, also of another instance of the same module
+   * @param randomSalt Salt for `particleRandomStream` that keeps the random values of the module
+   * independent of other modules, other instances of the same module included
    */
   public abstract spawn(
     properties: { [K in keyof T]: InstancedBufferAttribute },

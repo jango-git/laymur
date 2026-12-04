@@ -2,14 +2,13 @@ import type { UIOrientation } from "../../miscellaneous/UIOrientation.js";
 import type { UIPriority } from "../../miscellaneous/UIPriority.js";
 import type { UIRelation } from "../../miscellaneous/UIRelation.js";
 
-/** Single parameter constraint options */
 export interface UISingleParameterConstraintOptions {
-  /** Constraint name */
+  /** Name used in solver conflict warnings. Default: empty. */
   name: string;
-  /** Constraint priority */
+  /** Default: `UIPriority.P0` (required) */
   priority: UIPriority;
-  /** Constraint relation */
+  /** Default: `UIRelation.EQUAL` */
   relation: UIRelation;
-  /** When constraint is active */
+  /** Layer orientations the constraint is active in. Default: `UIOrientation.ALWAYS`. */
   orientation: UIOrientation;
 }

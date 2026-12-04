@@ -12,19 +12,15 @@ import {
 } from "../miscellaneous/miscellaneous.js";
 import { UISpawnModule } from "./UISpawnModule.js";
 
-/**
- * Assigns random velocity to particles.
- *
- * Direction and magnitude are chosen independently from their respective ranges.
- */
+/** Assigns each particle a velocity whose direction and speed are picked independently */
 export class UISpawnRandomVelocity extends UISpawnModule<{ builtin: "Matrix4" }> {
   public readonly requiredProperties = { builtin: "Matrix4" } as const;
   private angleInternal: UIRange;
   private magnitudeInternal: UIRange;
 
   /**
-   * @param angle - Direction range in radians. Accepts number, tuple, or range object
-   * @param magnitude - Speed range in units/second. Accepts number, tuple, or range object
+   * @param angle - Direction range in radians
+   * @param magnitude - Speed range in units/second
    */
   constructor(
     angle: UIRangeConfig = { min: -Math.PI, max: Math.PI },

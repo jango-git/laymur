@@ -1,7 +1,11 @@
-import type { UIConstraint } from "../core/constraints/UIConstraint.js";
+import { Matrix4, Vector3, Vector4 } from "three";
+
+import type { UISingleParameterConstraint } from "../core/constraints/UISingleParameterConstraint/UISingleParameterConstraint.js";
 import type { UILayer } from "../core/index.js";
 import {
   UIAspectConstraint,
+  UIColor,
+  UIDummy,
   UIHeightConstraint,
   UIHorizontalDistanceConstraint,
   UIHorizontalInterpolationConstraint,
@@ -9,15 +13,30 @@ import {
   UIVerticalInterpolationConstraint,
   UIWidthConstraint,
 } from "../core/index.js";
-import { UIAspectDebug } from "./UIAspectDebug.js";
-import type { UIConstraintDebug } from "./UIConstraintDebug.js";
-import { UIHeightDebug } from "./UIHeightDebug.js";
-import { UIHorizontalDistanceDebug } from "./UIHorizontalDistanceDebug.js";
-import { UIHorizontalInterpolationDebug } from "./UIHorizontalInterpolationDebug.js";
-import { UIVerticalDistanceDebug } from "./UIVerticalDistanceDebug.js";
-import { UIVerticalInterpolationDebug } from "./UIVerticalInterpolationDebug.js";
-import { UIWidthDebug } from "./UIWidthDebug.js";
+import type { ConstraintShape } from "./constraintShapes.js";
+import {
+  drawAspect,
+  drawHeight,
+  drawHorizontalDistance,
+  drawHorizontalInterpolation,
+  drawVerticalDistance,
+  drawVerticalInterpolation,
+  drawWidth,
+} from "./constraintShapes.js";
+import { UIDebugOverlay } from "./UIDebugOverlay.js";
 
+/** What a layer debug view can show: a kind of constraint, or the frames of the elements */
+export type UILayerDebugKind =
+  | "aspect"
+  | "height"
+  | "width"
+  | "horizontalDistance"
+  | "horizontalInterpolation"
+  | "verticalDistance"
+  | "verticalInterpolation"
+  | "bounds";
+
+/** Every constraint kind is shown by default, the frames of the elements are not */
 export interface UILayerDebugOptions {
   showAspect: boolean;
   showHeight: boolean;
@@ -26,164 +45,234 @@ export interface UILayerDebugOptions {
   showHorizontalInterpolation: boolean;
   showVerticalDistance: boolean;
   showVerticalInterpolation: boolean;
+  /**
+   * Frames of the elements as drawn with their micro, at their depth, so that with
+   * `UIExplodedViewDebug` each frame stands at the level of its element. Hidden elements and
+   * elements that draw nothing, such as `UIDummy`, are framed too.
+   */
+  showBounds: boolean;
+  /** Color of each kind, cyan for constraints and magenta for frames if omitted */
+  colors: Partial<Record<UILayerDebugKind, UIColor>>;
 }
 
-export class UILayerDebug {
-  private readonly debug: UIConstraintDebug[] = [];
+const CONSTRAINT_SHAPES: readonly {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Constructors of the constraint classes take different arguments
+  type: abstract new (...args: any[]) => UISingleParameterConstraint;
+  kind: UILayerDebugKind;
+  shape: ConstraintShape<never>;
+}[] = [
+  { type: UIAspectConstraint, kind: "aspect", shape: drawAspect },
+  { type: UIHeightConstraint, kind: "height", shape: drawHeight },
+  { type: UIWidthConstraint, kind: "width", shape: drawWidth },
+  {
+    type: UIHorizontalDistanceConstraint,
+    kind: "horizontalDistance",
+    shape: drawHorizontalDistance,
+  },
+  {
+    type: UIHorizontalInterpolationConstraint,
+    kind: "horizontalInterpolation",
+    shape: drawHorizontalInterpolation,
+  },
+  { type: UIVerticalDistanceConstraint, kind: "verticalDistance", shape: drawVerticalDistance },
+  {
+    type: UIVerticalInterpolationConstraint,
+    kind: "verticalInterpolation",
+    shape: drawVerticalInterpolation,
+  },
+];
 
-  private showAspectInternal: boolean;
-  private showHeightInternal: boolean;
-  private showWidthInternal: boolean;
-  private showHorizontalDistanceInternal: boolean;
-  private showHorizontalInterpolationInternal: boolean;
-  private showVerticalDistanceInternal: boolean;
-  private showVerticalInterpolationInternal: boolean;
+const UNIT_SQUARE: readonly (readonly [number, number])[] = [
+  [0, 0],
+  [1, 0],
+  [1, 1],
+  [0, 1],
+];
+
+const TEMP_MATRIX = new Matrix4();
+const TEMP_START = new Vector3();
+const TEMP_END = new Vector3();
+
+/**
+ * Draws the constraints of a layer and the frames of its elements over the layer as lines labeled
+ * with the measured values. Everything is drawn in two draw calls, and a layer drawn only on
+ * change draws again only when what is shown changed. It follows constraints added and removed
+ * later, and stops once the layer is destroyed.
+ */
+export class UILayerDebug {
+  /** Color of each kind. Change a color in place to recolor its kind. */
+  public readonly colors: Readonly<Record<UILayerDebugKind, UIColor>>;
+
+  private readonly shown: Record<UILayerDebugKind, boolean>;
+  private readonly overlay: UIDebugOverlay;
+  private readonly linearColors = new Map<UILayerDebugKind, Vector4>();
+  private destroyedInternal = false;
 
   constructor(
-    public layer: UILayer,
+    public readonly layer: UILayer,
     options?: Partial<UILayerDebugOptions>,
   ) {
-    this.showAspectInternal = options?.showAspect ?? true;
-    this.showHeightInternal = options?.showHeight ?? true;
-    this.showWidthInternal = options?.showWidth ?? true;
-    this.showHorizontalDistanceInternal = options?.showHorizontalDistance ?? true;
-    this.showHorizontalInterpolationInternal = options?.showHorizontalInterpolation ?? true;
-    this.showVerticalDistanceInternal = options?.showVerticalDistance ?? true;
-    this.showVerticalInterpolationInternal = options?.showVerticalInterpolation ?? true;
-
-    for (const constraint of this.layer.constraintRegistry) {
-      this.addDebug(constraint);
+    this.shown = {
+      aspect: options?.showAspect ?? true,
+      height: options?.showHeight ?? true,
+      width: options?.showWidth ?? true,
+      horizontalDistance: options?.showHorizontalDistance ?? true,
+      horizontalInterpolation: options?.showHorizontalInterpolation ?? true,
+      verticalDistance: options?.showVerticalDistance ?? true,
+      verticalInterpolation: options?.showVerticalInterpolation ?? true,
+      bounds: options?.showBounds ?? false,
+    };
+    const colors = options?.colors ?? {};
+    const pick = (kind: UILayerDebugKind): UIColor =>
+      colors[kind] ?? new UIColor(kind === "bounds" ? "magenta" : "cyan");
+    this.colors = {
+      aspect: pick("aspect"),
+      height: pick("height"),
+      width: pick("width"),
+      horizontalDistance: pick("horizontalDistance"),
+      horizontalInterpolation: pick("horizontalInterpolation"),
+      verticalDistance: pick("verticalDistance"),
+      verticalInterpolation: pick("verticalInterpolation"),
+      bounds: pick("bounds"),
+    };
+    for (const kind of Object.keys(this.colors) as UILayerDebugKind[]) {
+      this.linearColors.set(kind, new Vector4());
     }
-
-    this.layer.signalConstraintAdded.on(this.onConstraintAdded);
-    this.layer.signalConstraintRemoved.on(this.onConstraintRemoved);
+    this.overlay = new UIDebugOverlay(layer);
+    layer.signalSynchronizing.on(this.handleSynchronizing);
+    layer.signalDestroyed.on(this.handleLayerDestroyed);
   }
 
   public get showAspect(): boolean {
-    return this.showAspectInternal;
+    return this.shown.aspect;
   }
 
   public get showHeight(): boolean {
-    return this.showHeightInternal;
+    return this.shown.height;
   }
 
   public get showWidth(): boolean {
-    return this.showWidthInternal;
+    return this.shown.width;
   }
 
   public get showHorizontalDistance(): boolean {
-    return this.showHorizontalDistanceInternal;
+    return this.shown.horizontalDistance;
   }
 
   public get showHorizontalInterpolation(): boolean {
-    return this.showHorizontalInterpolationInternal;
+    return this.shown.horizontalInterpolation;
   }
 
   public get showVerticalDistance(): boolean {
-    return this.showVerticalDistanceInternal;
+    return this.shown.verticalDistance;
   }
 
   public get showVerticalInterpolation(): boolean {
-    return this.showVerticalInterpolationInternal;
+    return this.shown.verticalInterpolation;
+  }
+
+  /** Whether the frames of the elements are shown, see `UILayerDebugOptions.showBounds` */
+  public get showBounds(): boolean {
+    return this.shown.bounds;
   }
 
   public set showAspect(value: boolean) {
-    this.showAspectInternal = value;
-    this.setVisibility(UIAspectConstraint, value);
+    this.shown.aspect = value;
   }
 
   public set showHeight(value: boolean) {
-    this.showHeightInternal = value;
-    this.setVisibility(UIHeightConstraint, value);
+    this.shown.height = value;
   }
 
   public set showWidth(value: boolean) {
-    this.showWidthInternal = value;
-    this.setVisibility(UIWidthConstraint, value);
+    this.shown.width = value;
   }
 
   public set showHorizontalDistance(value: boolean) {
-    this.showHorizontalDistanceInternal = value;
-    this.setVisibility(UIHorizontalDistanceConstraint, value);
+    this.shown.horizontalDistance = value;
   }
 
   public set showHorizontalInterpolation(value: boolean) {
-    this.showHorizontalInterpolationInternal = value;
-    this.setVisibility(UIHorizontalInterpolationConstraint, value);
+    this.shown.horizontalInterpolation = value;
   }
 
   public set showVerticalDistance(value: boolean) {
-    this.showVerticalDistanceInternal = value;
-    this.setVisibility(UIVerticalDistanceConstraint, value);
+    this.shown.verticalDistance = value;
   }
 
   public set showVerticalInterpolation(value: boolean) {
-    this.showVerticalInterpolationInternal = value;
-    this.setVisibility(UIVerticalInterpolationConstraint, value);
+    this.shown.verticalInterpolation = value;
   }
 
+  public set showBounds(value: boolean) {
+    this.shown.bounds = value;
+  }
+
+  /** Removes the overlay from the layer. Does nothing if already destroyed. */
   public destroy(): void {
-    this.layer.signalConstraintAdded.off(this.onConstraintAdded);
-    this.layer.signalConstraintRemoved.off(this.onConstraintRemoved);
-
-    for (const debug of this.debug) {
-      debug.destroy();
+    if (this.destroyedInternal) {
+      return;
     }
-    this.debug.length = 0;
+    this.destroyedInternal = true;
+    this.layer.signalSynchronizing.off(this.handleSynchronizing);
+    this.layer.signalDestroyed.off(this.handleLayerDestroyed);
+    this.overlay.destroy();
   }
 
-  private addDebug(constraint: UIConstraint): void {
-    let debug: UIConstraintDebug | null = null;
-
-    if (constraint instanceof UIAspectConstraint) {
-      debug = new UIAspectDebug(constraint);
-      debug.visible = this.showAspectInternal;
-    } else if (constraint instanceof UIHeightConstraint) {
-      debug = new UIHeightDebug(constraint);
-      debug.visible = this.showHeightInternal;
-    } else if (constraint instanceof UIWidthConstraint) {
-      debug = new UIWidthDebug(constraint);
-      debug.visible = this.showWidthInternal;
-    } else if (constraint instanceof UIHorizontalDistanceConstraint) {
-      debug = new UIHorizontalDistanceDebug(constraint);
-      debug.visible = this.showHorizontalDistanceInternal;
-    } else if (constraint instanceof UIHorizontalInterpolationConstraint) {
-      debug = new UIHorizontalInterpolationDebug(constraint);
-      debug.visible = this.showHorizontalInterpolationInternal;
-    } else if (constraint instanceof UIVerticalDistanceConstraint) {
-      debug = new UIVerticalDistanceDebug(constraint);
-      debug.visible = this.showVerticalDistanceInternal;
-    } else if (constraint instanceof UIVerticalInterpolationConstraint) {
-      debug = new UIVerticalInterpolationDebug(constraint);
-      debug.visible = this.showVerticalInterpolationInternal;
-    }
-
-    if (debug) {
-      this.debug.push(debug);
-    }
+  private resolveColor(kind: UILayerDebugKind): Vector4 {
+    const color = this.linearColors.get(kind) as Vector4;
+    return this.colors[kind].toGLSLColor(color);
   }
 
-  private setVisibility<T extends UIConstraint>(
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any is necessary here because the constraint class constructor signature is unknown
-    constraintClass: new (...args: any[]) => T,
-    visible: boolean,
-  ): void {
-    for (const debug of this.debug) {
-      if (debug.constraint instanceof constraintClass) {
-        debug.visible = visible;
+  private drawConstraints(): void {
+    for (const constraint of this.layer.constraintRegistry) {
+      const entry = CONSTRAINT_SHAPES.find(({ type }) => constraint instanceof type);
+      const shown = constraint as UISingleParameterConstraint;
+      if (entry !== undefined && this.shown[entry.kind] && shown.enabled) {
+        (entry.shape as ConstraintShape<UISingleParameterConstraint>)(
+          shown,
+          this.overlay,
+          this.resolveColor(entry.kind),
+        );
       }
     }
   }
 
-  private readonly onConstraintAdded = (layer: UILayer, constraint: UIConstraint): void => {
-    this.addDebug(constraint);
+  private drawBounds(): void {
+    const color = this.resolveColor("bounds");
+    for (const element of this.layer.elementRegistry) {
+      if (!(element instanceof UIDummy)) {
+        continue;
+      }
+      element.computeVisualTransform(true, TEMP_MATRIX, element.renderDepth);
+      for (let index = 0; index < UNIT_SQUARE.length; index++) {
+        const [startX, startY] = UNIT_SQUARE[index];
+        const [endX, endY] = UNIT_SQUARE[(index + 1) % UNIT_SQUARE.length];
+        TEMP_START.set(startX, startY, 0).applyMatrix4(TEMP_MATRIX);
+        TEMP_END.set(endX, endY, 0).applyMatrix4(TEMP_MATRIX);
+        this.overlay.lines.add(
+          TEMP_START.x,
+          TEMP_START.y,
+          TEMP_START.z,
+          TEMP_END.x,
+          TEMP_END.y,
+          TEMP_END.z,
+          color,
+        );
+      }
+    }
+  }
+
+  private readonly handleSynchronizing = (): void => {
+    this.overlay.begin();
+    this.drawConstraints();
+    if (this.shown.bounds) {
+      this.drawBounds();
+    }
+    this.overlay.end();
   };
 
-  private readonly onConstraintRemoved = (layer: UILayer, constraint: UIConstraint): void => {
-    const index = this.debug.findIndex((d) => d.constraint === constraint);
-    if (index !== -1) {
-      this.debug[index].destroy();
-      this.debug.splice(index, 1);
-    }
+  private readonly handleLayerDestroyed = (): void => {
+    this.destroy();
   };
 }

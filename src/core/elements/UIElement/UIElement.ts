@@ -1,17 +1,15 @@
-import type { WebGLRenderer } from "three";
 import { Matrix4 } from "three";
 
 import type { UILayer } from "../../layers/UILayer/UILayer.js";
 import type { UIProperty } from "../../miscellaneous/generic-plane/shared.js";
 import type { UIMask } from "../../miscellaneous/mask/UIMask.js";
-import { UIMicro } from "../../miscellaneous/micro/UIMicro.js";
 import type { UIBlendMode } from "../../miscellaneous/UIBlendMode.js";
 import { blendModeToFactor } from "../../miscellaneous/UIBlendMode.js";
 import type { UIMode } from "../../miscellaneous/UIMode.js";
 import { isUIModeVisible } from "../../miscellaneous/UIMode.js";
 import type { UITransparencyMode } from "../../miscellaneous/UITransparencyMode.js";
 import type { UISceneWrapperView } from "../../wrappers/UISceneWrapper/UISceneWrapper.Internal.js";
-import { UIDummy } from "../UIDummy/UIDummy.js";
+import { UIDrawnElement } from "../UIDrawnElement/UIDrawnElement.js";
 import type { UIElementOptions } from "./UIElement.Internal.js";
 import {
   ELEMENT_DEFAULT_BLEND_MODE,
@@ -25,16 +23,13 @@ import {
 const TEMP_TRANSFORM = new Matrix4();
 
 /**
- * Base class for renderable UI elements: a quad drawn with a custom fragment shader.
+ * Base class for UI elements drawn as a quad with a custom fragment shader.
  *
  * The source defines `vec4 draw()` and reads `p_uv` and each property as `p_<name>`.
  * Textures are uniforms, other properties are per instance, so elements sharing the source
  * and textures batch together. Update properties with `sceneWrapper.setProperties`.
  */
-export abstract class UIElement extends UIDummy {
-  /** Transforms that don't affect constraints */
-  public readonly micro: UIMicro;
-
+export abstract class UIElement extends UIDrawnElement {
   protected readonly sceneWrapper: UISceneWrapperView;
   protected planeHandler: number;
 
@@ -47,23 +42,16 @@ export abstract class UIElement extends UIDummy {
 
   /** Layout and draw-order versions the plane was last placed by */
   private placedSolverVersion = -1;
-  private placedInputVersion = -1;
+  private placedOrderVersion = -1;
+  private placedMicroVersion = -1;
   /** Layout version content sized by the element was last measured at */
   private measuredSolverVersion = -1;
 
-  /** Mask as last applied to the plane; compared every frame, see applyMask */
+  /** Mask as last applied to the plane, compared every frame, see applyMask */
   private appliedMask: UIMask | null = null;
   private appliedMaskVersion = -1;
   private appliedMaskHandler = -1;
 
-  /**
-   * Creates a new UIElement instance.
-   *
-   * @param layer - Layer containing this element
-   * @param source - GLSL shader source code
-   * @param properties - Shader uniform properties
-   * @param options - Configuration options
-   */
   constructor(
     layer: UILayer,
     source: string,
@@ -71,7 +59,6 @@ export abstract class UIElement extends UIDummy {
     options?: Partial<UIElementOptions>,
   ) {
     super(layer, options);
-    this.micro = new UIMicro(options?.micro);
 
     this.transparencyModeInternal = options?.transparencyMode ?? ELEMENT_DEFAULT_TRANSPARENCY_MODE;
     this.blendModeInternal = options?.blendMode ?? ELEMENT_DEFAULT_BLEND_MODE;
@@ -83,14 +70,13 @@ export abstract class UIElement extends UIDummy {
     this.planeHandler = this.createPlane(
       source,
       properties,
-      // A plane created during a frame is placed on the next one. Until then it is collapsed to
-      // nothing, at its own depth: planes may not share one
+      /*
+       * A plane created during a frame is placed on the next one. Until then it is collapsed to
+       * zero size at its own depth, since planes may not share one.
+       */
       new Matrix4().makeScale(0, 0, 1).setPosition(0, 0, this.renderDepth),
     );
     this.applyMask();
-    this.layer.signalRendering.on(this.handleWillRender);
-    this.layer.signalSynchronizing.on(this.handleSynchronizing);
-    this.layer.signalCompiling.on(this.handleCompiling);
   }
 
   /** Alpha blending mode */
@@ -121,25 +107,21 @@ export abstract class UIElement extends UIDummy {
     return this.lightnessInternal;
   }
 
-  /**
-   * Controls visibility and interactivity.
-   *
-   * Redeclared here because declaring only a setter would shadow the accessor
-   * pair inherited from {@link UIDummy}, making reads return undefined.
-   */
+  /** Controls visibility and interactivity */
   public override get mode(): UIMode {
+    /* A setter overridden alone would hide the getter of UIDummy, and reads would return undefined */
     return this.modeInternal;
   }
 
-  /** Whether the layout or the draw order changed since the plane was last placed */
-  protected get placementDirty(): boolean {
+  /** Whether the layout, the draw order or the micro transform changed since the plane was last placed */
+  protected get placementChanged(): boolean {
     return (
       this.solverWrapper.version !== this.placedSolverVersion ||
-      this.inputWrapper.version !== this.placedInputVersion
+      this.orderWrapper.version !== this.placedOrderVersion ||
+      this.micro.version !== this.placedMicroVersion
     );
   }
 
-  /** Alpha blending mode */
   public set transparencyMode(value: UITransparencyMode) {
     if (this.transparencyModeInternal !== value) {
       this.transparencyModeInternal = value;
@@ -147,7 +129,6 @@ export abstract class UIElement extends UIDummy {
     }
   }
 
-  /** Color blending mode (only affects BLEND transparency) */
   public set blendMode(value: UIBlendMode) {
     if (this.blendModeInternal !== value) {
       this.blendModeInternal = value;
@@ -155,10 +136,6 @@ export abstract class UIElement extends UIDummy {
     }
   }
 
-  /**
-   * Hue shift in degrees. Applied to the linear color, so the hue of a color is not the one a
-   * color picker shows for its sRGB value.
-   */
   public set hue(value: number) {
     if (this.hueInternal !== value) {
       this.hueInternal = value;
@@ -166,7 +143,6 @@ export abstract class UIElement extends UIDummy {
     }
   }
 
-  /** Saturation multiplier (1 = unchanged, 0 = grayscale), applied to the linear color */
   public set saturation(value: number) {
     if (this.saturationInternal !== value) {
       this.saturationInternal = value;
@@ -174,7 +150,6 @@ export abstract class UIElement extends UIDummy {
     }
   }
 
-  /** Lightness offset (0 = unchanged), applied to the linear color */
   public set lightness(value: number) {
     if (this.lightnessInternal !== value) {
       this.lightnessInternal = value;
@@ -182,7 +157,6 @@ export abstract class UIElement extends UIDummy {
     }
   }
 
-  /** Controls visibility and interactivity */
   public override set mode(value: UIMode) {
     if (this.modeInternal !== value) {
       const visibilityChanged = isUIModeVisible(this.modeInternal) !== isUIModeVisible(value);
@@ -193,17 +167,9 @@ export abstract class UIElement extends UIDummy {
     }
   }
 
-  /** Frees resources of the element */
   protected override destroyInternal(): void {
-    this.layer.signalRendering.off(this.handleWillRender);
-    this.layer.signalSynchronizing.off(this.handleSynchronizing);
-    this.layer.signalCompiling.off(this.handleCompiling);
     this.sceneWrapper.destroyPlane(this.planeHandler);
     super.destroyInternal();
-  }
-
-  protected override getMicro(): UIMicro {
-    return this.micro;
   }
 
   protected override onMaskChanged(): void {
@@ -211,19 +177,18 @@ export abstract class UIElement extends UIDummy {
   }
 
   protected setPlaneTransform(): void {
-    if (this.micro.dirty || this.placementDirty) {
+    if (this.placementChanged) {
       this.sceneWrapper.setTransform(
         this.planeHandler,
         this.computeVisualTransform(true, TEMP_TRANSFORM, this.renderDepth),
       );
-      this.micro.setDirtyFalse();
-      this.setPlacementDirtyFalse();
+      this.recordPlacement();
     }
   }
 
   /**
    * Whether the layout changed since the last call. Content that depends on the element size,
-   * such as text or nine-slice regions, reads the size only then: a read runs the solver.
+   * such as text or nine-slice regions, reads the size only then, since a read runs the solver.
    */
   protected consumeLayoutChange(): boolean {
     const version = this.solverWrapper.version;
@@ -234,10 +199,11 @@ export abstract class UIElement extends UIDummy {
     return true;
   }
 
-  /** Records the layout and draw order the plane is placed by */
-  protected setPlacementDirtyFalse(): void {
+  /** Records the layout, draw order and micro transform the plane is placed by */
+  protected recordPlacement(): void {
     this.placedSolverVersion = this.solverWrapper.version;
-    this.placedInputVersion = this.inputWrapper.version;
+    this.placedOrderVersion = this.orderWrapper.version;
+    this.placedMicroVersion = this.micro.version;
   }
 
   /**
@@ -254,19 +220,16 @@ export abstract class UIElement extends UIDummy {
     this.applyMask();
   }
 
-  /**
-   * Advances the state of the element in time, on `UILayer.signalRendering`. The plane is
-   * written later, in {@link onSynchronize}.
-   */
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Overridden by elements that change over time
-  protected onWillRender(renderer: WebGLRenderer, deltaTime: number): void {}
+  /** Writes the state of the element into its plane */
+  protected override onSynchronize(): void {
+    this.writePlane();
+  }
 
   /**
-   * Writes the state of the element into its plane, on `UILayer.signalSynchronizing`, after
-   * every element and handler has changed its state for the frame.
+   * Places the plane at the current depth before the programs are built. A plane keeps the depth
+   * it was created at until its first frame, and elements created later may have shifted it.
    */
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Overridden by elements that draw on the renderer
-  protected onSynchronize(renderer: WebGLRenderer): void {
+  protected override onCompile(): void {
     this.writePlane();
   }
 
@@ -302,8 +265,8 @@ export abstract class UIElement extends UIDummy {
 
   /**
    * Brings the plane mask up to date. Called when the mask is set or taken off, since masked
-   * planes are another shader variant, and every frame: the mask data depends on the layout and
-   * micro of the mask source, whose dirty flags belong to the source.
+   * planes are another shader variant, and every frame, since the mask data follows the layout and
+   * micro transform of the mask source.
    */
   private applyMask(): void {
     const mask = this.mask;
@@ -327,20 +290,4 @@ export abstract class UIElement extends UIDummy {
       }
     }
   }
-
-  private readonly handleWillRender = (renderer: WebGLRenderer, deltaTime: number): void => {
-    this.onWillRender(renderer, deltaTime);
-  };
-
-  private readonly handleSynchronizing = (renderer: WebGLRenderer): void => {
-    this.onSynchronize(renderer);
-  };
-
-  /**
-   * Places the plane at the current depth before the programs are built. A plane keeps the depth
-   * it was created at until its first frame, and elements created later may have shifted it.
-   */
-  private readonly handleCompiling = (): void => {
-    this.writePlane();
-  };
 }

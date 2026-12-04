@@ -11,41 +11,24 @@ import type {
 } from "./UISolverWrapper.Internal.js";
 
 /**
- * Wrapper around the Kiwi constraint solver providing enhanced UI-specific functionality.
- *
- * UISolverWrapper abstracts the Kiwi (Cassowary) constraint solver to provide a more
- * UI-friendly interface with additional features like dynamic constraint modification,
- * required variables (P0 priority), partial constraint updates, and automatic solver
- * recovery. It manages variables and constraints through index-based references,
- * allowing for easy tracking and modification of layout constraints.
- *
- * Key features:
- * - Index-based variable and constraint management
- * - Required variables with P0 priority (always satisfied)
- * - Dynamic constraint modification without full rebuilds
- * - Automatic solver recovery on constraint conflicts, with rejected constraints reported
- * - Lazy evaluation with recalculation flags
- *
- * @see {@link UIExpression} - Expression system for constraint definitions
- * @see {@link UIPriority} - Priority levels for variables and constraints
- * @see {@link UIRelation} - Relational operators for constraints
+ * Kiwi (Cassowary) solver behind index handles for variables and constraints:
+ * - a P0 variable is held by a required equality constraint, any other one is an edit variable;
+ * - constraints are changed, enabled and disabled in place;
+ * - when kiwi throws on a change, the solver is dropped and rebuilt on the next read, and the
+ *   rebuild skips and reports the constraints that conflict with required ones;
+ * - values are solved on read, once after any change.
  */
 export class UISolverWrapper implements UISolverWrapperView {
   private versionInternal = 0;
 
-  /** The underlying Kiwi solver instance, undefined when solver needs rebuilding. */
+  /** Undefined when the solver has to be rebuilt */
   private solver? = new Solver();
-  /** Flag indicating whether variable values need recalculation. */
   private recalculationRequired = false;
 
-  /** Map of variable indices to their descriptions. */
   private readonly variables = new Map<number, VariableDescription>();
-  /** Counter for generating unique variable indices. */
   private lastVariableIndex = 0;
 
-  /** Map of constraint indices to their descriptions. */
   private readonly constraints = new Map<number, ConstraintDescription>();
-  /** Counter for generating unique constraint indices. */
   private lastConstraintIndex = 0;
 
   /** Enabled constraints the last rebuild could not add, see isConstraintApplied */
@@ -60,8 +43,8 @@ export class UISolverWrapper implements UISolverWrapperView {
   private rebuiltStructureVersion = -1;
 
   /**
-   * @param onConstraintsRejected - Called after a rebuild with the constraints it newly found in
-   * conflict with required constraints. The solver is complete by then, so it may throw.
+   * @param onConstraintsRejected Called after a rebuild with the constraints it newly found in
+   *   conflict with required constraints. The solver is complete by then, so it may throw.
    */
   constructor(
     private readonly onConstraintsRejected: (constraints: readonly UIConstraint[]) => void,
@@ -73,15 +56,9 @@ export class UISolverWrapper implements UISolverWrapperView {
   }
 
   /**
-   * Creates a new solver variable with the specified value and priority.
-   *
-   * Variables with P0 priority are treated as required (must be satisfied exactly)
-   * and are implemented using equality constraints. Other priorities use edit
-   * variables that can be adjusted by the solver.
-   *
-   * @param value - Initial value for the variable
-   * @param priority - Priority level for constraint solving
-   * @returns Unique index identifier for the created variable
+   * A P0 variable is held at its value by a required equality constraint, any other one is an
+   * edit variable the solver may move
+   * @returns Index of the variable
    */
   public createVariable(value: number, priority: UIPriority): number {
     const index = this.lastVariableIndex++;
@@ -119,15 +96,7 @@ export class UISolverWrapper implements UISolverWrapperView {
     return index;
   }
 
-  /**
-   * Removes a variable from the solver system.
-   *
-   * The variable must not be referenced by any existing constraints.
-   * Cleans up both the variable itself and any associated required constraint.
-   *
-   * @param index - Index of the variable to remove
-   * @throws Will throw an error if the variable doesn't exist or is still in use
-   */
+  /** @throws If the variable does not exist or a constraint uses it */
   public removeVariable(index: number): void {
     const description = this.variables.get(index);
     if (description === undefined) {
@@ -158,26 +127,14 @@ export class UISolverWrapper implements UISolverWrapperView {
     this.versionInternal++;
   }
 
-  /**
-   * Checks whether a variable exists.
-   *
-   * @param index - Index of the variable
-   * @returns True if the variable was created and not removed
-   */
   public hasVariable(index: number): boolean {
     return this.variables.has(index);
   }
 
   /**
-   * Suggests a new value for an existing variable.
-   *
-   * For P0 priority variables, rebuilds the associated constraint.
-   * For other priorities, suggests the value to the solver's edit system.
-   * Only triggers updates if the value actually changes.
-   *
-   * @param index - Index of the variable to update
-   * @param value - New suggested value
-   * @throws Will throw an error if the variable doesn't exist
+   * Rebuilds the required constraint of a P0 variable, and suggests the value to the solver for
+   * any other one. Does nothing if the value is the same.
+   * @throws If the variable does not exist
    */
   public suggestVariableValue(index: number, value: number): void {
     const description = this.variables.get(index);
@@ -211,15 +168,8 @@ export class UISolverWrapper implements UISolverWrapperView {
   }
 
   /**
-   * Changes the priority of an existing variable.
-   *
-   * Switching to/from P0 priority changes how the variable is handled:
-   * - P0: Creates required constraint (must be satisfied exactly)
-   * - Other: Uses edit variable system (can be adjusted by solver)
-   *
-   * @param index - Index of the variable to modify
-   * @param priority - New priority level
-   * @throws Will throw an error if the variable doesn't exist
+   * Switching to or from P0 moves the variable between a required constraint and an edit variable
+   * @throws If the variable does not exist
    */
   public setVariablePriority(index: number, priority: UIPriority): void {
     const description = this.variables.get(index);
@@ -276,14 +226,8 @@ export class UISolverWrapper implements UISolverWrapperView {
   }
 
   /**
-   * Reads the current solved value of a variable.
-   *
-   * Triggers solver recalculation if needed and rebuilds the solver
-   * if it was invalidated due to constraint conflicts.
-   *
-   * @param index - Index of the variable to read
-   * @returns Current solved value of the variable
-   * @throws Will throw an error if the variable doesn't exist
+   * Solves first if anything changed, rebuilding a dropped solver
+   * @throws If the variable does not exist
    */
   public readVariableValue(index: number): number {
     const description = this.variables.get(index);
@@ -301,10 +245,7 @@ export class UISolverWrapper implements UISolverWrapperView {
    * Whether the solver applies a constraint, that is, it is enabled and not rejected. A required
    * constraint that conflicts with other required ones is rejected, the later created of them.
    * Rejected constraints are tried again after any change of a constraint or a required variable.
-   *
-   * @param index - Index of the constraint
-   * @returns True if the constraint takes part in solving
-   * @throws Will throw an error if the constraint doesn't exist
+   * @throws If the constraint does not exist
    */
   public isConstraintApplied(index: number): boolean {
     const description = this.constraints.get(index);
@@ -318,18 +259,8 @@ export class UISolverWrapper implements UISolverWrapperView {
   }
 
   /**
-   * Creates a new constraint between two expressions.
-   *
-   * Constraints can be enabled or disabled, and all properties can be
-   * modified later without recreating the constraint.
-   *
-   * @param lhs - Left-hand side expression
-   * @param rhs - Right-hand side expression
-   * @param relation - Relational operator (equal, less than, greater than)
-   * @param priority - Priority level for constraint solving
-   * @param enabled - Whether the constraint is initially active
-   * @param owner - Constraint the solver constraint belongs to, named when it is rejected
-   * @returns Unique index identifier for the created constraint
+   * @param owner Constraint the solver constraint belongs to, named when it is rejected
+   * @returns Index of the constraint
    */
   public createConstraint(
     lhs: UIExpression,
@@ -363,15 +294,7 @@ export class UISolverWrapper implements UISolverWrapperView {
     return index;
   }
 
-  /**
-   * Removes a constraint from the solver system.
-   *
-   * If the constraint is currently enabled, it will be removed from
-   * the active solver before deletion.
-   *
-   * @param index - Index of the constraint to remove
-   * @throws Will throw an error if the constraint doesn't exist
-   */
+  /** @throws If the constraint does not exist */
   public removeConstraint(index: number): void {
     const description = this.constraints.get(index);
     if (description === undefined) {
@@ -395,14 +318,7 @@ export class UISolverWrapper implements UISolverWrapperView {
     this.versionInternal++;
   }
 
-  /**
-   * Checks whether a constraint references a variable in either of its expressions.
-   *
-   * @param constraintIndex - Index of the constraint to check
-   * @param variableIndex - Index of the variable to look for
-   * @returns True if the variable is a term of the constraint
-   * @throws Will throw an error if the constraint doesn't exist
-   */
+  /** @throws If the constraint does not exist */
   public isConstraintUsingVariable(constraintIndex: number, variableIndex: number): boolean {
     const description = this.constraints.get(constraintIndex);
     if (description === undefined) {
@@ -413,16 +329,7 @@ export class UISolverWrapper implements UISolverWrapperView {
     return description.lhs.hasTerm(variableIndex) || description.rhs.hasTerm(variableIndex);
   }
 
-  /**
-   * Updates the left-hand side expression of an existing constraint.
-   *
-   * Rebuilds the underlying constraint with the new expression while
-   * preserving all other properties.
-   *
-   * @param index - Index of the constraint to modify
-   * @param lhs - New left-hand side expression
-   * @throws Will throw an error if the constraint doesn't exist
-   */
+  /** @throws If the constraint does not exist */
   public setConstraintLHS(index: number, lhs: UIExpression): void {
     const description = this.constraints.get(index);
     if (description === undefined) {
@@ -438,16 +345,7 @@ export class UISolverWrapper implements UISolverWrapperView {
     this.versionInternal++;
   }
 
-  /**
-   * Updates the right-hand side expression of an existing constraint.
-   *
-   * Rebuilds the underlying constraint with the new expression while
-   * preserving all other properties.
-   *
-   * @param index - Index of the constraint to modify
-   * @param rhs - New right-hand side expression
-   * @throws Will throw an error if the constraint doesn't exist
-   */
+  /** @throws If the constraint does not exist */
   public setConstraintRHS(index: number, rhs: UIExpression): void {
     const description = this.constraints.get(index);
     if (description === undefined) {
@@ -463,16 +361,7 @@ export class UISolverWrapper implements UISolverWrapperView {
     this.versionInternal++;
   }
 
-  /**
-   * Updates the relational operator of an existing constraint.
-   *
-   * Changes how the left and right expressions are compared
-   * (equal, less than, greater than).
-   *
-   * @param index - Index of the constraint to modify
-   * @param relation - New relational operator
-   * @throws Will throw an error if the constraint doesn't exist
-   */
+  /** @throws If the constraint does not exist */
   public setConstraintRelation(index: number, relation: UIRelation): void {
     const description = this.constraints.get(index);
     if (description === undefined) {
@@ -490,16 +379,7 @@ export class UISolverWrapper implements UISolverWrapperView {
     }
   }
 
-  /**
-   * Updates the priority level of an existing constraint.
-   *
-   * Higher priority constraints are more likely to be satisfied
-   * when conflicts arise.
-   *
-   * @param index - Index of the constraint to modify
-   * @param priority - New priority level
-   * @throws Will throw an error if the constraint doesn't exist
-   */
+  /** @throws If the constraint does not exist */
   public setConstraintPriority(index: number, priority: UIPriority): void {
     const description = this.constraints.get(index);
     if (description === undefined) {
@@ -517,16 +397,7 @@ export class UISolverWrapper implements UISolverWrapperView {
     }
   }
 
-  /**
-   * Enables or disables an existing constraint.
-   *
-   * Disabled constraints are not considered during solving but
-   * remain in the system for potential re-enabling.
-   *
-   * @param index - Index of the constraint to modify
-   * @param enabled - Whether the constraint should be active
-   * @throws Will throw an error if the constraint doesn't exist
-   */
+  /** @throws If the constraint does not exist */
   public setConstraintEnabled(index: number, enabled: boolean): void {
     const description = this.constraints.get(index);
     if (description === undefined) {
@@ -551,11 +422,8 @@ export class UISolverWrapper implements UISolverWrapperView {
   }
 
   /**
-   * Rebuilds a variable in the solver system with new properties.
-   *
-   * Temporarily removes all constraints that reference the variable,
-   * updates the variable configuration, then rebuilds and re-adds
-   * the dependent constraints.
+   * Adds a variable again as an edit variable with its priority and value, and rebuilds the
+   * constraints that use it
    */
   private rebuildVariable(index: number, description: VariableDescription): void {
     const dependConstraints: ConstraintDescription[] = [];
@@ -571,7 +439,7 @@ export class UISolverWrapper implements UISolverWrapperView {
       }
     }
 
-    // A variable that was required (P0) has no edit variable yet
+    /* A variable that was required (P0) has no edit variable yet */
     try {
       if (this.solver?.hasEditVariable(description.variable) === true) {
         this.solver.removeEditVariable(description.variable);
@@ -601,12 +469,7 @@ export class UISolverWrapper implements UISolverWrapperView {
     }
   }
 
-  /**
-   * Rebuilds a constraint based on its current description.
-   *
-   * Uses different rebuild strategies depending on whether the
-   * constraint is currently enabled.
-   */
+  /** Rebuilds the kiwi constraint of a description. Only an enabled one is swapped in the solver. */
   private rebuildConstraintByDescription(description: ConstraintDescription): void {
     description.constraint = description.enabled
       ? this.rebuildConstraint(
@@ -624,11 +487,7 @@ export class UISolverWrapper implements UISolverWrapperView {
         );
   }
 
-  /**
-   * Rebuilds a constraint by removing the old one and creating a new one.
-   *
-   * Safely handles solver state transitions and constraint replacement.
-   */
+  /** Replaces a constraint in the solver with one built anew */
   private rebuildConstraint(
     oldConstraint: Constraint,
     lhs: UIExpression,
@@ -653,11 +512,6 @@ export class UISolverWrapper implements UISolverWrapperView {
     return constraint;
   }
 
-  /**
-   * Creates a new Kiwi constraint from UI expressions and parameters.
-   *
-   * Converts UI-level expressions and enums to Kiwi-compatible formats.
-   */
   private buildConstraint(
     lhs: UIExpression,
     rhs: UIExpression,
@@ -672,12 +526,7 @@ export class UISolverWrapper implements UISolverWrapperView {
     );
   }
 
-  /**
-   * Converts a UIExpression to a Kiwi Expression.
-   *
-   * Maps variable indices to their corresponding Kiwi Variable instances
-   * and preserves coefficients and constants.
-   */
+  /** @throws If a variable of the expression does not exist */
   private convertExpression(expression: UIExpression): Expression {
     return new Expression(
       ...expression.prepareTerms().map(([variableIndex, coefficient]): [number, Variable] => {
@@ -714,11 +563,6 @@ export class UISolverWrapper implements UISolverWrapperView {
   }
 
   /**
-   * Completely rebuilds the solver from scratch.
-   *
-   * Re-adds all variables and constraints to a fresh solver instance.
-   * Used for recovery when the solver enters an invalid state.
-   *
    * The solver is normally dropped because kiwi rejected a constraint, and that constraint is
    * still registered here. Each constraint kiwi refuses on replay is recorded as rejected and
    * skipped, and the rest are added in order of creation. The fresh solver is published once the

@@ -6,7 +6,6 @@ export enum UIMicroAnchorMode {
   POSITION_ROTATION_SCALE = 1,
 }
 
-/** Configuration options for UIMicro */
 export interface UIMicroConfig {
   /** X offset in world units */
   x: number;

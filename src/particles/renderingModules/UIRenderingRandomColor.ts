@@ -9,8 +9,7 @@ import { UIRenderingModule } from "./UIRenderingModule.js";
 /**
  * Colors each particle with one color of a palette, picked at random for its whole life.
  *
- * The palette is one texture, read at the texel center, so the number of colors costs no
- * uniforms.
+ * The palette takes one texture uniform whatever the number of colors.
  */
 export class UIRenderingRandomColor extends UIRenderingModule {
   public override readonly requiredProperties: Record<string, UIPropertyName> = {

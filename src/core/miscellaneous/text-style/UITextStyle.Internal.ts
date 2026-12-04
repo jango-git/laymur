@@ -4,10 +4,8 @@ import type { UILineJoin, UIPaint, UIPaintConfig } from "../paint/UIPaint.Intern
 /** Text alignment. `start` and `end` are resolved against the text direction. */
 export type UITextAlign = "start" | "left" | "center" | "right" | "end";
 
-/** Font style */
 export type UITextFontStyle = "normal" | "italic" | "oblique";
 
-/** Font weight */
 export type UITextFontWeight = "normal" | "bold" | "bolder" | "lighter" | number;
 
 /** Box a gradient of the fill or of a stroke is laid over */
@@ -65,22 +63,17 @@ export interface UITextShadow {
   readonly blur: number;
 }
 
-/** Text style configuration */
 export interface UITextStyleConfig {
   /** Color or gradient of the glyphs. A string is a `UIColor` name or a CSS color. */
   color: UIPaintConfig;
   /** Box the gradients of the fill and of the strokes are laid over */
   paintBox: UITextPaintBox;
-  /** Text alignment */
   align: UITextAlign;
 
-  /** Font family name */
   fontFamily: string;
   /** Font size in pixels */
   fontSize: number;
-  /** Font style */
   fontStyle: UITextFontStyle;
-  /** Font weight */
   fontWeight: UITextFontWeight;
   /**
    * Line height in pixels, the distance between baselines, not a multiple of the font size.

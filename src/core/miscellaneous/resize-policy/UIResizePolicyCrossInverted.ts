@@ -10,8 +10,6 @@ export class UIResizePolicyCrossInverted extends UIResizePolicy {
   private fixedShorterSideSquareInternal: number | null;
 
   /**
-   * Creates inverted cross resize policy.
-   *
    * @param fixedHeightLandscape - Target height when landscape
    * @param fixedWidthPortrait - Target width when portrait
    * @param fixedShorterSideSquare - Target length of the shorter side when square. The portrait
@@ -53,7 +51,7 @@ export class UIResizePolicyCrossInverted extends UIResizePolicy {
     return this.fixedWidthPortraitInternal;
   }
 
-  /** Target length of the shorter side when square; null for the portrait rule */
+  /** Target length of the shorter side when square, null for the portrait rule */
   public get fixedShorterSideSquare(): number | null {
     return this.fixedShorterSideSquareInternal;
   }
@@ -76,7 +74,7 @@ export class UIResizePolicyCrossInverted extends UIResizePolicy {
     }
   }
 
-  /** Target length of the shorter side when square; null for the portrait rule */
+  /** Target length of the shorter side when square, null for the portrait rule */
   public set fixedShorterSideSquare(value: number | null) {
     if (value !== null) {
       assertValidPositiveNumber(value, "UIResizePolicyCrossInverted.fixedShorterSideSquare");

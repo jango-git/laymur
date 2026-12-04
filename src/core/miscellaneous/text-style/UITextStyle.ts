@@ -50,12 +50,6 @@ const TEXT_STYLE_DEFAULTS: Readonly<UIResolvedTextStyle> = {
 
 const TEXT_STYLE_KEYS = Object.keys(TEXT_STYLE_DEFAULTS) as UITextStyleKey[];
 
-/**
- * Sets a property of a resolved style when the value is defined.
- * @param style Style to change
- * @param key Property
- * @param value Value, or undefined to keep the current one
- */
 function assignDefined<K extends UITextStyleKey>(
   style: UIResolvedTextStyle,
   key: K,
@@ -66,11 +60,6 @@ function assignDefined<K extends UITextStyleKey>(
   }
 }
 
-/**
- * Converts outline configs to stored outlines.
- * @param strokes Outline configs
- * @returns Frozen outlines with colors as CSS strings
- */
 function resolveStrokes(strokes: readonly UITextStrokeConfig[]): readonly UITextStroke[] {
   return Object.freeze(
     strokes.map((stroke) => {
@@ -84,11 +73,6 @@ function resolveStrokes(strokes: readonly UITextStrokeConfig[]): readonly UIText
   );
 }
 
-/**
- * Converts shadow configs to stored shadows.
- * @param shadows Shadow configs
- * @returns Frozen shadows with colors as CSS strings
- */
 function resolveShadows(shadows: readonly UITextShadowConfig[]): readonly UITextShadow[] {
   return Object.freeze(
     shadows.map((shadow) => {
@@ -110,9 +94,9 @@ function resolveShadows(shadows: readonly UITextShadowConfig[]): readonly UIText
  */
 export class UITextStyle {
   private readonly values: Partial<UIResolvedTextStyle> = {};
-  private dirtyInternal = true;
+  private versionInternal = 0;
 
-  /** @param config Partial style configuration. Unspecified properties remain undefined. */
+  /** @param config Properties left out stay undefined */
   constructor(config?: Partial<UITextStyleConfig>) {
     this.color = config?.color;
     this.paintBox = config?.paintBox;
@@ -136,12 +120,10 @@ export class UITextStyle {
     return this.values.paintBox;
   }
 
-  /** Text alignment */
   public get align(): UITextAlign | undefined {
     return this.values.align;
   }
 
-  /** Font family name */
   public get fontFamily(): string | undefined {
     return this.values.fontFamily;
   }
@@ -151,12 +133,10 @@ export class UITextStyle {
     return this.values.fontSize;
   }
 
-  /** Font style */
   public get fontStyle(): UITextFontStyle | undefined {
     return this.values.fontStyle;
   }
 
-  /** Font weight */
   public get fontWeight(): UITextFontWeight | undefined {
     return this.values.fontWeight;
   }
@@ -176,13 +156,9 @@ export class UITextStyle {
     return this.values.shadows;
   }
 
-  /**
-   * Indicates whether any property has been modified.
-   * Must be reset to `false` externally by the owner.
-   * @internal
-   */
-  public get dirty(): boolean {
-    return this.dirtyInternal;
+  /** Grows with every change, to compare with a value seen before */
+  public get version(): number {
+    return this.versionInternal;
   }
 
   /** Color or gradient of the glyphs. A string is a `UIColor` name or a CSS color. */
@@ -195,12 +171,10 @@ export class UITextStyle {
     this.setValue("paintBox", value);
   }
 
-  /** Text alignment */
   public set align(value: UITextAlign | undefined) {
     this.setValue("align", value);
   }
 
-  /** Font family name */
   public set fontFamily(value: string | undefined) {
     this.setValue("fontFamily", value);
   }
@@ -213,12 +187,10 @@ export class UITextStyle {
     this.setValue("fontSize", value);
   }
 
-  /** Font style */
   public set fontStyle(value: UITextFontStyle | undefined) {
     this.setValue("fontStyle", value);
   }
 
-  /** Font weight */
   public set fontWeight(value: UITextFontWeight | undefined) {
     if (typeof value === "number") {
       assertValidPositiveNumber(value, "UITextStyle.fontWeight");
@@ -251,11 +223,8 @@ export class UITextStyle {
   }
 
   /**
-   * Resolves complete style from primary and fallback sources.
-   * @param primary First style to check for each property
-   * @param fallback Second style to check if primary is undefined
-   * @returns Complete style, with defaults for what neither defines. The default line height
-   * follows the resolved font size.
+   * Takes every property from `primary`, then from `fallback`, then from the defaults. The
+   * default line height follows the resolved font size.
    * @internal
    */
   public static resolve(primary?: UITextStyle, fallback?: UITextStyle): UIResolvedTextStyle {
@@ -273,7 +242,6 @@ export class UITextStyle {
    * Calculates the padding a resolved style needs on every side for its outlines and shadows.
    * The outlines add up outside the glyphs. A shadow is cast by the outlined glyphs and spreads
    * by its offset and about twice its blur radius.
-   * @param style Resolved style
    * @returns Padding in pixels
    * @internal
    */
@@ -292,12 +260,6 @@ export class UITextStyle {
     return Math.ceil(outline + shadowSpread);
   }
 
-  /** @internal */
-  public setDirtyFalse(): void {
-    this.dirtyInternal = false;
-  }
-
-  /** Sets all properties to default values */
   public setDefaults(): void {
     for (const key of TEXT_STYLE_KEYS) {
       this.setValue(key, TEXT_STYLE_DEFAULTS[key]);
@@ -311,7 +273,6 @@ export class UITextStyle {
     }
   }
 
-  /** Copies from another style instance */
   public copy(value: UITextStyle): void {
     for (const key of TEXT_STYLE_KEYS) {
       this.setValue(key, value.values[key]);
@@ -319,11 +280,9 @@ export class UITextStyle {
   }
 
   /**
-   * Calculates the padding needed on every side for outlines and shadows.
-   * Properties left undefined here are taken from `fallback`, then from defaults,
-   * so a span style is measured with the outlines and shadows it is drawn with.
-   * @param fallback Style that supplies undefined properties (usually the common style)
-   * @returns Padding in pixels
+   * Padding in pixels needed on every side for outlines and shadows. Properties left undefined
+   * here are taken from `fallback` (usually the common style of the text), then from the
+   * defaults.
    */
   public calculatePadding(fallback?: UITextStyle): number {
     return UITextStyle.calculatePadding(UITextStyle.resolve(this, fallback));
@@ -335,7 +294,7 @@ export class UITextStyle {
   ): void {
     if (this.values[key] !== value) {
       this.values[key] = value;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
   }
 }

@@ -1,14 +1,14 @@
 /**
  * Packing of varyings into as few vec4 rows as possible.
  *
- * The varying budget (MAX_VARYING_VECTORS: at least 8 on WebGL1, 15 on WebGL2) is counted in
- * rows of four components, and drivers lay varyings out with the GLSL ES reference algorithm:
- * a vec3 or a mat3 column leaves its fourth component to floats only, so vec3 + vec2 already
- * takes two rows. Instead every field is cut into scalars and placed into packed vec4 varyings
- * by the shader generator itself, which takes exactly ceil(components / 4) rows. Fields are
- * kept contiguous where they fit, so most reads stay plain swizzles.
+ * The varying budget (MAX_VARYING_VECTORS, at least 8 on WebGL1 and 15 on WebGL2) is counted in
+ * rows of four components, and drivers lay varyings out with the GLSL ES reference algorithm.
+ * There a vec3 or a mat3 column leaves its fourth component to floats only, so vec3 + vec2
+ * already takes two rows. Instead every field is cut into scalars and placed into packed vec4
+ * varyings by the shader generator itself, which takes exactly ceil(components / 4) rows. Fields
+ * are kept contiguous where they fit, so most reads stay plain swizzles.
  *
- * Packing changes nothing for interpolation: varyings are interpolated per component. The
+ * Packing changes nothing for interpolation, since varyings are interpolated per component. The
  * fragment shader reassembles each field once, which costs a few register moves.
  *
  * The row count is exact, so the budget can be checked before the program fails to link.
@@ -33,7 +33,7 @@ const AFFINE_SHAPE = { size: 6, columnSize: 2 };
 
 /** A value passed from the vertex to the fragment shader */
 export interface VaryingFieldSpec {
-  /** Name the fragment shader knows the field by; only used to key the result */
+  /** Name the fragment shader knows the field by. Only used to key the result. */
   name: string;
   glslTypeName: string;
   /**
@@ -119,7 +119,7 @@ function groupSwizzles(
 }
 
 function buildConstructor(glslTypeName: string, groups: readonly string[], size: number): string {
-  // A single group of the right size already has the right type, unless a matrix is built
+  /* A single group of the right size already has the right type, unless a matrix is built */
   if (groups.length === 1 && !glslTypeName.startsWith("mat")) {
     return groups[0];
   }
@@ -161,7 +161,7 @@ export function packVaryings(fields: readonly VaryingFieldSpec[]): PackedVarying
     total += shape.size;
   });
 
-  // Largest chunks first, ties in declaration order, so the layout is deterministic
+  /* Largest chunks first, ties in declaration order, so the layout is deterministic */
   const order = chunks
     .map((chunk, index) => ({ chunk, index }))
     .sort((a, b) => b.chunk.size - a.chunk.size || a.index - b.index);
@@ -173,7 +173,7 @@ export function packVaryings(fields: readonly VaryingFieldSpec[]): PackedVarying
   for (const { chunk } of order) {
     const fieldSlots = slots[chunk.fieldIndex];
 
-    // Best fit keeps a chunk whole and leaves the larger gaps for the larger chunks
+    /* Best fit keeps a chunk whole and leaves the larger gaps for the larger chunks */
     let bestRow = -1;
     for (let row = 0; row < rowCount; row++) {
       const free = ROW_CAPACITY - used[row];
@@ -190,8 +190,10 @@ export function packVaryings(fields: readonly VaryingFieldSpec[]): PackedVarying
       continue;
     }
 
-    // No room for the whole chunk: spread it over the remaining components; rowCount rows
-    // always have room for all of them
+    /*
+     * No row has room for the whole chunk, so it is spread over the remaining components.
+     * rowCount rows always have room for all of them.
+     */
     let i = 0;
     for (let row = 0; row < rowCount && i < chunk.size; row++) {
       while (used[row] < ROW_CAPACITY && i < chunk.size) {

@@ -4,11 +4,6 @@ import type { UIHorizontalDistanceConstraintOptions } from "./UIHorizontalDistan
 
 /** Maintains horizontal distance between elements with configurable anchors */
 export class UIHorizontalDistanceConstraint extends UIDistanceConstraint {
-  /**
-   * @param a First element
-   * @param b Second element
-   * @param options Distance configuration
-   */
   constructor(
     a: UIPointElement | UIPlaneElement,
     b: UIPointElement | UIPlaneElement,

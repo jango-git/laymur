@@ -7,18 +7,14 @@ import { UIRenderingModule } from "./UIRenderingModule.js";
 /**
  * Renders particles with a texture.
  *
- * Accepts a single texture config or an array of configs from the same atlas.
- * When an array is provided, each particle picks one texture randomly using PARTICLE_RANDOM.
- * All configs in the array must share the same underlying Three.js Texture object.
+ * With an array of configs, each particle picks one of them at random for its whole life. All
+ * configs of the array must share one three.js texture, otherwise the constructor throws.
  */
 export class UIRenderingTexture extends UIRenderingModule {
   public override readonly requiredProperties?: Record<string, UIPropertyName>;
   public readonly requiredUniforms: Record<string, UIProperty>;
   public readonly source: string;
 
-  /**
-   * @param config - Single texture config or array of configs (same atlas required for arrays)
-   */
   constructor(config: UITextureConfig | UITextureConfig[]) {
     super();
 

@@ -96,8 +96,8 @@ function compareNames(a: string, b: string): number {
 }
 
 /**
- * Places the columns of the given fields into packed attributes, first fit by decreasing size;
- * with sizes of 1..4 and bins of 4 that takes the minimal number of attributes. Ties are broken by
+ * Places the columns of the given fields into packed attributes, first fit by decreasing size.
+ * With sizes of 1..4 and bins of 4 that takes the minimal number of attributes. Ties are broken by
  * field name and column index, so the result does not depend on the order the fields come in.
  */
 export function buildPackedLayout(specs: readonly PackedFieldSpec[]): PackedLayout {
@@ -199,7 +199,7 @@ export function resolvePackedField(layout: PackedLayout, name: string): PackedFi
 
 /**
  * Vertex shader expressions of the scalar components of a packed field, in the order the GLSL
- * constructor of its type takes them; used to pass the field on through packed varyings.
+ * constructor of its type takes them. Used to pass the field on through packed varyings.
  */
 export function buildPackedFieldComponents(layout: PackedLayout, field: PackedField): string[] {
   const components: string[] = [];

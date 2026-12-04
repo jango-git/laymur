@@ -3,41 +3,50 @@ import type { UITextSpanConfig } from "./UITextSpan.Internal.js";
 
 /** Text span with associated style */
 export class UITextSpan {
-  /** Text style */
-  public style: UITextStyle;
+  private styleInternal: UITextStyle;
   private textInternal: string;
-  private dirtyInternal = true;
+  private versionInternal = 0;
+  private seenStyleVersion: number;
 
-  /** @param config Text span configuration */
   constructor(config: UITextSpanConfig) {
     this.textInternal = config.text;
-    this.style = new UITextStyle(config.style);
+    this.styleInternal = new UITextStyle(config.style);
+    this.seenStyleVersion = this.styleInternal.version;
   }
 
-  /** Text content */
   public get text(): string {
     return this.textInternal;
   }
 
+  public get style(): UITextStyle {
+    return this.styleInternal;
+  }
+
   /**
-   * Indicates whether text or style has been modified.
-   * Must be reset to `false` externally by the owner.
-   * @internal
+   * Grows with every change of the text, of the style and of its properties, to compare with a
+   * value seen before
    */
-  public get dirty(): boolean {
-    return this.dirtyInternal || this.style.dirty;
+  public get version(): number {
+    const styleVersion = this.styleInternal.version;
+    if (styleVersion !== this.seenStyleVersion) {
+      this.seenStyleVersion = styleVersion;
+      this.versionInternal++;
+    }
+    return this.versionInternal;
   }
 
   public set text(value: string) {
     if (value !== this.textInternal) {
       this.textInternal = value;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
   }
 
-  /** @internal */
-  public setDirtyFalse(): void {
-    this.dirtyInternal = false;
-    this.style.setDirtyFalse();
+  public set style(value: UITextStyle) {
+    if (value !== this.styleInternal) {
+      this.styleInternal = value;
+      this.seenStyleVersion = value.version;
+      this.versionInternal++;
+    }
   }
 }

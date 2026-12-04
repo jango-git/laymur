@@ -1,10 +1,7 @@
 import srgbTransferSource from "../shaders/UISRGBTransfer.js";
 import { UIColorOutput } from "./UIColorOutput.js";
 
-/**
- * Declarations the statements of {@link buildColorOutput} need, to place before main.
- * @param colorOutput Color the layer writes
- */
+/** Declarations the statements of {@link buildColorOutput} need, to place before main */
 export function buildColorOutputDeclarations(colorOutput: UIColorOutput): string {
   return colorOutput === UIColorOutput.SRGB ? srgbTransferSource : "";
 }
@@ -13,9 +10,8 @@ export function buildColorOutputDeclarations(colorOutput: UIColorOutput): string
  * Statements writing `diffuseColor`, linear and not premultiplied, into gl_FragColor. sRGB
  * output writes alpha 1 from opaque shaders, since such a target is shown as premultiplied
  * color.
- * @param colorOutput Color the layer writes
  * @param blend GLSL expression of the blend factor, which scales the alpha of premultiplied
- *   output (1 normal, 0 additive); null for an opaque shader, whose output is not premultiplied
+ *   output (1 normal, 0 additive). Null for an opaque shader, whose output is not premultiplied.
  */
 export function buildColorOutput(colorOutput: UIColorOutput, blend: string | null): string {
   if (colorOutput === UIColorOutput.SRGB) {

@@ -22,11 +22,10 @@ export enum UIFlipbookMode {
 
 const FLIPBOOK_DEFAULT_FRAME_RATE = 24;
 
-/** Configuration options for UIRenderingFlipbook */
 export interface UIRenderingFlipbookOptions {
   /** Number of frames, if the last row is not full. All cells by default. */
   frameCount: number;
-  /** How the frame is picked */
+  /** How the frame is picked, LIFE by default */
   mode: UIFlipbookMode;
   /** Frames per second in RATE mode, 24 by default */
   frameRate: number;
@@ -50,7 +49,6 @@ export class UIRenderingFlipbook extends UIRenderingModule {
   /**
    * @param config - Texture or atlas region holding the sheet
    * @param columns - Cells per row
-   * @param rows - Rows of cells
    * @param options - Frame count and playback
    */
   constructor(
@@ -110,8 +108,10 @@ function buildFrameExpression(
     case UIFlipbookMode.RATE: {
       const count = toGLSLFloat(frameCount);
       const start = randomStartFrame ? ` + PARTICLE_RANDOM * ${count}` : "";
-      // Frames played so far, wrapped. mod divides, and at mediump precision a quotient just
-      // below a whole number gives the count itself, hence the clamp.
+      /*
+       * Frames played so far, wrapped to the frame count. At mediump precision mod can return
+       * the count itself, so the result is clamped below it.
+       */
       return `floor(min(mod(floor(PARTICLE_AGE * ${toGLSLFloat(frameRate)}${start}), ${count}), ${count} - 0.5))`;
     }
   }

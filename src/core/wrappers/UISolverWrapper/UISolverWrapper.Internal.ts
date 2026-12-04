@@ -32,35 +32,21 @@ export interface UISolverWrapperView {
   isConstraintApplied(index: number): boolean;
 }
 
-/**
- * Internal description of a solver variable with its associated properties.
- */
 export interface VariableDescription {
-  /** The underlying Kiwi variable instance. */
   variable: Variable;
-  /** Priority level for constraint solving. */
   priority: UIPriority;
-  /** Current suggested value for the variable. */
+  /** Last suggested value */
   value: number;
-  /** Optional constraint for P0 priority variables (required variables). */
+  /** Required constraint holding the value of a P0 variable */
   constraint?: Constraint;
 }
 
-/**
- * Internal description of a solver constraint with its configuration.
- */
 export interface ConstraintDescription {
-  /** The underlying Kiwi constraint instance. */
   constraint: Constraint;
-  /** Left-hand side expression of the constraint. */
   lhs: UIExpression;
-  /** Right-hand side expression of the constraint. */
   rhs: UIExpression;
-  /** Priority level for constraint solving. */
   priority: UIPriority;
-  /** Relational operator (equal, less than, greater than). */
   relation: UIRelation;
-  /** Whether the constraint is currently active. */
   enabled: boolean;
   /** Constraint that created it, named when it is rejected */
   owner: UIConstraint;

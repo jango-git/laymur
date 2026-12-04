@@ -1,13 +1,9 @@
 import type { HSLAdjustment } from "../../miscellaneous/generic-plane/shared.js";
-import type { UIMicroConfig } from "../../miscellaneous/micro/UIMicro.Internal.js";
 import { UIBlendMode } from "../../miscellaneous/UIBlendMode.js";
 import { UITransparencyMode } from "../../miscellaneous/UITransparencyMode.js";
-import type { UIDummyOptions } from "../UIDummy/UIDummy.Internal.js";
+import type { UIDrawnElementOptions } from "../UIDrawnElement/UIDrawnElement.Internal.js";
 
-/** Configuration options for UIElement */
-export interface UIElementOptions extends UIDummyOptions {
-  /** Transforms that don't affect constraints */
-  micro: Partial<UIMicroConfig>;
+export interface UIElementOptions extends UIDrawnElementOptions {
   /** Alpha blending mode */
   transparencyMode: UITransparencyMode;
   /** Color blending mode (only affects BLEND transparency) */
@@ -32,9 +28,8 @@ export const ELEMENT_DEFAULT_SATURATION = 1;
 export const ELEMENT_DEFAULT_LIGHTNESS = 0;
 
 /**
- * Packs HSL adjustment into the shader attribute layout (hue in turns, saturation
- * multiplier, lightness offset). Hue degrees become turns so the shader can wrap
- * them with a cheap fract().
+ * Packs the HSL adjustment into the shader attribute layout: hue in turns (degrees / 360), which
+ * the shader wraps with fract(), saturation multiplier and lightness offset.
  */
 export function packHSL(
   target: HSLAdjustment,

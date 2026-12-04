@@ -94,8 +94,7 @@ export default [
           format: ["camelCase"],
           leadingUnderscore: "allow",
         },
-        // A property key that requires quotes (a hyphenated string, a reserved word) carries an
-        // external contract/ABI shape - it is data, not an identifier - so casing does not apply.
+        /* A key that needs quotes, such as a hyphenated string, is data and keeps its casing */
         { selector: "property", modifiers: ["requiresQuotes"], format: null },
         {
           selector: "classProperty",
@@ -113,17 +112,37 @@ export default [
     },
   },
   {
-    // A shader module must export `string`, not the literal type of its own text. Without
-    // the annotation the whole shader source is inlined into every consumer's .d.ts, and
-    // the `source.replace(...)` rewrite in UIRenderingColorOverVelocity stops type-checking.
-    // The annotation widens deliberately, so it is not "trivially inferred" here.
+    /*
+     * A shader module exports `string`, not the literal type of its text. Without the annotation
+     * the whole shader source is inlined into every consumer's .d.ts.
+     */
     files: ["src/**/shaders/*.ts"],
     rules: {
       "@typescript-eslint/no-inferrable-types": "off",
     },
   },
   {
-    files: ["src/**/*.ts"],
+    files: ["tests/**/*.ts"],
+    ignores: ["dist/**", "node_modules/**"],
+    languageOptions: {
+      parser: tsParser,
+      parserOptions: {
+        project: "./tests/tsconfig.json",
+        tsconfigRootDir: process.cwd(),
+        sourceType: "module",
+      },
+    },
+    plugins: {
+      "@typescript-eslint": tsPlugin,
+    },
+    rules: {
+      "@typescript-eslint/no-non-null-assertion": "off",
+      "@typescript-eslint/explicit-function-return-type": "off",
+      "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
+    },
+  },
+  {
+    files: ["src/**/*.ts", "tests/**/*.ts"],
     plugins: { "simple-import-sort": simpleImportSort },
     rules: {
       "simple-import-sort/imports": "error",

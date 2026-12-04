@@ -12,9 +12,8 @@ import {
 import { UIBehaviorModule } from "./UIBehaviorModule.js";
 
 /**
- * Reduces particle angular velocity over time.
- *
- * Applies exponential decay to torque. Damping of 0 means no effect, 1 means instant stop.
+ * Damps the angular velocity of particles exponentially. Each second keeps (1 - damping) of it,
+ * so 0 has no effect and 1 stops the rotation within a frame.
  */
 export class UIBehaviorTorqueDamping extends UIBehaviorModule<{
   builtin: "Matrix4";
@@ -23,7 +22,8 @@ export class UIBehaviorTorqueDamping extends UIBehaviorModule<{
   private dampingInternal: UIRange;
 
   /**
-   * @param damping - Damping coefficient range (0-1). Accepts number, tuple, or range object
+   * @param damping - Share of the angular velocity lost per second, from 0 to 1, picked per
+   * particle from the range
    */
   constructor(damping: UIRangeConfig) {
     super();
@@ -38,12 +38,12 @@ export class UIBehaviorTorqueDamping extends UIBehaviorModule<{
     );
   }
 
-  /** Damping coefficient range (0-1) */
+  /** Range of the share of the angular velocity lost per second, from 0 to 1 */
   public get damping(): UIRange {
     return this.dampingInternal;
   }
 
-  /** Damping coefficient range (0-1) */
+  /** Range of the share of the angular velocity lost per second, from 0 to 1 */
   public set damping(value: UIRangeConfig) {
     this.dampingInternal = resolveUIRangeConfig(value);
     assertValidUnitNumber(this.dampingInternal.min, `UIBehaviorTorqueDamping.damping.min`);

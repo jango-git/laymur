@@ -10,8 +10,6 @@ export class UIResizePolicyFixedHeight extends UIResizePolicy {
   private fixedHeightSquareInternal: number | null;
 
   /**
-   * Creates fixed height resize policy.
-   *
    * @param fixedHeightLandscape - Target height when landscape
    * @param fixedHeightPortrait - Target height when portrait
    * @param fixedHeightSquare - Target height when square. The portrait rule applies if omitted
@@ -52,7 +50,7 @@ export class UIResizePolicyFixedHeight extends UIResizePolicy {
     return this.fixedHeightPortraitInternal;
   }
 
-  /** Target height when square; null for the portrait rule */
+  /** Target height when square, null for the portrait rule */
   public get fixedHeightSquare(): number | null {
     return this.fixedHeightSquareInternal;
   }
@@ -75,7 +73,7 @@ export class UIResizePolicyFixedHeight extends UIResizePolicy {
     }
   }
 
-  /** Target height when square; null for the portrait rule */
+  /** Target height when square, null for the portrait rule */
   public set fixedHeightSquare(value: number | null) {
     if (value !== null) {
       assertValidPositiveNumber(value, "UIResizePolicyFixedHeight.fixedHeightSquare");

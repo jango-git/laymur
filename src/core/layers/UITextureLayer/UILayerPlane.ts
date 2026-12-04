@@ -1,26 +1,27 @@
-import { Matrix4, Mesh, Plane, PlaneGeometry, Ray, Vector2, Vector3 } from "three";
+import type { FerrsignView1 } from "ferrsign";
+import { Ferrsign1 } from "ferrsign";
+import type { Ray } from "three";
+import { Mesh, PlaneGeometry, Vector2 } from "three";
 
 import { assertValidPositiveNumber } from "../../miscellaneous/asserts.js";
+import { intersectLayerPlane } from "../../miscellaneous/layerPlane.js";
 import type { UILayerPlaneOptions } from "./UILayerPlane.Internal.js";
 import { LAYER_PLANE_DEFAULT_WIDTH } from "./UILayerPlane.Internal.js";
 import type { UITextureLayer } from "./UITextureLayer.js";
 import { UITextureLayerMaterial } from "./UITextureLayerMaterial.js";
 
-const TEMP_MATRIX = new Matrix4();
-const TEMP_RAY = new Ray();
-const TEMP_POINT = new Vector3();
-const TEMP_UV = new Vector2();
-const LOCAL_PLANE = new Plane(new Vector3(0, 0, 1), 0);
-
 /**
  * Plane showing a `UITextureLayer` in the scene, with `UITextureLayerMaterial`. Centered on its
  * origin in its XY plane, facing +Z, and resized with the layer. Hidden once the layer is
- * destroyed.
+ * destroyed. For the pointer events of the page, see `UIScenePointerInput`.
  */
 export class UILayerPlane extends Mesh<PlaneGeometry, UITextureLayerMaterial> {
-  /** Layer shown by the plane */
   public readonly layer: UITextureLayer;
   private widthInternal: number;
+  /** Whether the plane follows the layer. It stops once either is destroyed. */
+  private subscribed = true;
+  private destroyedInternal = false;
+  private readonly signalDestroyedInternal = new Ferrsign1<UILayerPlane>();
 
   constructor(layer: UITextureLayer, options?: Partial<UILayerPlaneOptions>) {
     const width = options?.width ?? LAYER_PLANE_DEFAULT_WIDTH;
@@ -45,7 +46,16 @@ export class UILayerPlane extends Mesh<PlaneGeometry, UITextureLayerMaterial> {
     return (this.widthInternal * this.layer.height) / this.layer.width;
   }
 
-  /** Updates the width in scene units */
+  /** Whether {@link destroy} was called */
+  public get destroyed(): boolean {
+    return this.destroyedInternal;
+  }
+
+  /** Signal fired once the plane is destroyed */
+  public get signalDestroyed(): FerrsignView1<UILayerPlane> {
+    return this.signalDestroyedInternal;
+  }
+
   public set width(value: number) {
     assertValidPositiveNumber(value, "UILayerPlane.width");
     if (value !== this.widthInternal) {
@@ -58,27 +68,35 @@ export class UILayerPlane extends Mesh<PlaneGeometry, UITextureLayerMaterial> {
    * Intersects a ray with the infinite plane the layer lies in, as for a drag that leaves the
    * layer. Uses the world matrix as last updated, by a render or `updateMatrixWorld`.
    * @param ray Ray in world space
-   * @param result Reusable vector instance
+   * @param result Vector to write into
    * @returns Layer coordinates of the intersection, outside the layer bounds if it misses the
-   *   layer; null if the ray is parallel to the plane or points away from it
+   *   layer, or null if the ray is parallel to the plane or points away from it
    */
   public intersectRay(ray: Ray, result = new Vector2()): Vector2 | null {
-    TEMP_MATRIX.copy(this.matrixWorld).invert();
-    const point = TEMP_RAY.copy(ray)
-      .applyMatrix4(TEMP_MATRIX)
-      .intersectPlane(LOCAL_PLANE, TEMP_POINT);
-    if (point === null) {
-      return null;
-    }
-    TEMP_UV.set(point.x / this.widthInternal + 0.5, point.y / this.height + 0.5);
-    return this.layer.projectUV(TEMP_UV, result);
+    return intersectLayerPlane(
+      this.matrixWorld,
+      ray,
+      this.widthInternal,
+      this.height,
+      this.layer.width,
+      this.layer.height,
+      result,
+    );
   }
 
-  /** Stops following the layer and frees the geometry and the material */
+  /**
+   * Stops following the layer and frees the geometry and the material. Does nothing if the plane
+   * is already destroyed.
+   */
   public destroy(): void {
+    if (this.destroyedInternal) {
+      return;
+    }
+    this.destroyedInternal = true;
     this.unsubscribe();
     this.geometry.dispose();
     this.material.dispose();
+    this.signalDestroyedInternal.emit(this);
   }
 
   private rebuildGeometry(): void {
@@ -87,6 +105,10 @@ export class UILayerPlane extends Mesh<PlaneGeometry, UITextureLayerMaterial> {
   }
 
   private unsubscribe(): void {
+    if (!this.subscribed) {
+      return;
+    }
+    this.subscribed = false;
     this.layer.signalResized.off(this.handleResized);
     this.layer.signalDestroyed.off(this.handleLayerDestroyed);
   }

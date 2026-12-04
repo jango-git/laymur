@@ -8,32 +8,24 @@ import { UIProgressMaskFunction } from "./UIProgressMaskFunction.js";
 
 /** Linear directional progress fill */
 export class UIProgressMaskFunctionDirectional extends UIProgressMaskFunction {
-  /** Fill direction as normalized vector */
+  /** Fill direction, normalized before use */
   public readonly direction = new Vector2();
   private readonly cachedDirection = new Vector2();
 
-  /**
-   * Creates directional mask function.
-   *
-   * @param direction - Fill direction vector. Automatically normalized.
-   */
   constructor(direction: Vector2Like = { x: 1, y: 0 }) {
     super(source);
     this.direction.set(direction.x, direction.y).normalize();
     this.cachedDirection.copy(this.direction);
   }
 
-  /** @internal */
-  public override get dirty(): boolean {
+  /** Also grows when {@link direction} is changed in place */
+  public override get version(): number {
     this.ensureDirectionNormalized();
-    return this.dirtyInternal || !this.cachedDirection.equals(this.direction);
-  }
-
-  /** @internal */
-  public override setDirtyFalse(): void {
-    this.ensureDirectionNormalized();
-    this.cachedDirection.copy(this.direction);
-    super.setDirtyFalse();
+    if (!this.cachedDirection.equals(this.direction)) {
+      this.cachedDirection.copy(this.direction);
+      this.markChanged();
+    }
+    return super.version;
   }
 
   public enumerateProperties(): Record<string, UIProperty> {

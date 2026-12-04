@@ -1,9 +1,9 @@
-import type { Matrix4, Object3D, WebGLRenderer } from "three";
-import { Color, OrthographicCamera, Scene } from "three";
+import type { Object3D } from "three";
+import { Group, Matrix4 } from "three";
 
-import { compileObject } from "../../miscellaneous/compileObject.js";
 import type {
   HSLAdjustment,
+  PlaneLayerOutput,
   PlaneMask,
   UIProperty,
 } from "../../miscellaneous/generic-plane/shared.js";
@@ -12,42 +12,47 @@ import type { UIColorOutput } from "../../miscellaneous/UIColorOutput.js";
 import type { UITransparencyMode } from "../../miscellaneous/UITransparencyMode.js";
 import type { UISceneWrapperView } from "./UISceneWrapper.Internal.js";
 
-let originalClearColor = new Color();
-let originalClearAlpha = 0;
-let originalAutoClear = false;
-let originalAutoClearColor = false;
-let originalAutoClearDepth = false;
-let originalAutoClearStencil = false;
-
+/**
+ * Content of a layer, its planes and objects under one group, in layer units, with what they
+ * share. The output of the layer decides where the group is drawn.
+ */
 export class UISceneWrapper implements UISceneWrapperView {
   public readonly colorOutput: UIColorOutput;
+  public readonly contentInverse = new Matrix4();
 
-  private readonly scene = new Scene();
-  private readonly camera: OrthographicCamera;
+  private readonly contentInternal = new Group();
   private readonly planeRegistry: UIPlaneRegistry;
+  private readonly planeOutputInternal: PlaneLayerOutput;
 
-  /** Changes the plane registry does not see: custom objects, resizes and invalidations */
-  private ownRevision = 0;
+  /** Changes the plane registry does not see: custom objects, opacity and invalidations */
+  private ownVersion = 0;
 
-  /**
-   * @param width Layer width
-   * @param height Layer height
-   * @param colorOutput Color the layer writes
-   */
-  constructor(width: number, height: number, colorOutput: UIColorOutput) {
+  /** @param colorOutput Color the layer writes */
+  constructor(colorOutput: UIColorOutput) {
     this.colorOutput = colorOutput;
-    this.planeRegistry = new UIPlaneRegistry(this.scene, colorOutput);
-    this.camera = new OrthographicCamera(0, width, height, 0, -1024, 1024);
-    this.camera.matrixAutoUpdate = false;
-    this.camera.matrixWorldAutoUpdate = false;
+    this.contentInternal.matrixAutoUpdate = false;
+    this.planeOutputInternal = { colorOutput, opacity: { value: 1 } };
+    this.planeRegistry = new UIPlaneRegistry(this.contentInternal, this.planeOutputInternal);
+  }
+
+  public get content(): Object3D {
+    return this.contentInternal;
+  }
+
+  public get opacity(): number {
+    return this.planeOutputInternal.opacity.value;
+  }
+
+  public get planeOutput(): PlaneLayerOutput {
+    return this.planeOutputInternal;
   }
 
   /**
    * Grows with every change of the scene written through the wrapper, and with every
    * {@link invalidate}
    */
-  public get revision(): number {
-    return this.ownRevision + this.planeRegistry.revision;
+  public get version(): number {
+    return this.ownVersion + this.planeRegistry.version;
   }
 
   /**
@@ -110,39 +115,45 @@ export class UISceneWrapper implements UISceneWrapperView {
     this.planeRegistry.setMask(handler, mask);
   }
 
-  /** Adds an object drawn between planes by depth, on the same scale as plane zIndex */
+  /** Adds an object drawn between planes by depth, on the same scale as plane depth */
   public insertOrderedObject(object: Object3D, depth: number): this {
     this.planeRegistry.insertOrderedObject(object, depth);
     return this;
   }
 
-  /** Moves an ordered object to the given depth */
   public setOrderedObjectDepth(object: Object3D, depth: number): this {
     this.planeRegistry.setOrderedObjectDepth(object, depth);
     return this;
   }
 
-  /** Removes an ordered object */
   public removeOrderedObject(object: Object3D): this {
     this.planeRegistry.removeOrderedObject(object);
     return this;
   }
 
   public insertCustomObject(object: Object3D): this {
-    this.ownRevision++;
-    this.scene.add(object);
+    this.ownVersion++;
+    this.contentInternal.add(object);
     return this;
   }
 
   public removeCustomObject(object: Object3D): this {
-    this.ownRevision++;
-    this.scene.remove(object);
+    this.ownVersion++;
+    this.contentInternal.remove(object);
     return this;
+  }
+
+  /** Updates the opacity every plane of the layer is drawn with */
+  public setOpacity(value: number): void {
+    if (value !== this.planeOutputInternal.opacity.value) {
+      this.planeOutputInternal.opacity.value = value;
+      this.ownVersion++;
+    }
   }
 
   /** Counts a change of content the wrapper does not see, see `UILayer.invalidate` */
   public invalidate(): void {
-    this.ownRevision++;
+    this.ownVersion++;
   }
 
   /** Applies the pending changes of the planes to the scene */
@@ -150,61 +161,8 @@ export class UISceneWrapper implements UISceneWrapperView {
     this.planeRegistry.flush();
   }
 
-  /** Frees the GPU resources of all planes; custom and ordered objects are left to their owners */
+  /** Frees the GPU resources of all planes. Custom and ordered objects are left to their owners. */
   public destroy(): void {
     this.planeRegistry.destroy();
-  }
-
-  public resize(width: number, height: number): this {
-    this.ownRevision++;
-    this.camera.right = width;
-    this.camera.top = height;
-    this.camera.updateProjectionMatrix();
-    return this;
-  }
-
-  /**
-   * Compiles the programs of the planes and of the objects in the scene, hidden ones included,
-   * as drawn into the current render target.
-   * @returns Resolves once the programs are ready
-   */
-  public compile(renderer: WebGLRenderer): Promise<void> {
-    this.planeRegistry.flush();
-    return compileObject(renderer, this.scene, this.camera);
-  }
-
-  /**
-   * Draws the scene into the current render target.
-   * @param clearColor Whether the color is cleared to transparent black first, as for a texture
-   *   of its own; otherwise only depth and stencil are cleared and the scene is drawn over the
-   *   target
-   */
-  public render(renderer: WebGLRenderer, clearColor: boolean): this {
-    this.planeRegistry.flush();
-
-    originalClearColor = renderer.getClearColor(originalClearColor);
-    originalClearAlpha = renderer.getClearAlpha();
-    originalAutoClear = renderer.autoClear;
-    originalAutoClearColor = renderer.autoClearColor;
-    originalAutoClearDepth = renderer.autoClearDepth;
-    originalAutoClearStencil = renderer.autoClearStencil;
-
-    renderer.autoClear = false;
-    renderer.autoClearColor = false;
-    renderer.autoClearDepth = false;
-    renderer.autoClearStencil = false;
-    renderer.setClearColor(0x000000, clearColor ? 0 : 1);
-
-    renderer.clear(clearColor, true, true);
-    renderer.render(this.scene, this.camera);
-
-    renderer.setClearColor(originalClearColor);
-    renderer.setClearAlpha(originalClearAlpha);
-    renderer.autoClear = originalAutoClear;
-    renderer.autoClearColor = originalAutoClearColor;
-    renderer.autoClearDepth = originalAutoClearDepth;
-    renderer.autoClearStencil = originalAutoClearStencil;
-
-    return this;
   }
 }

@@ -42,7 +42,7 @@ import {
 let previousClearColor = new Color();
 let previousClearAlpha = 0;
 
-/** Renders Three.js scene to texture */
+/** Element showing a three.js scene rendered into a texture of its own */
 export class UIScene extends UIElement {
   private readonly colorInternal: UIColor;
   private readonly clearColorInternal: UIColor;
@@ -54,14 +54,15 @@ export class UIScene extends UIElement {
   private evenFrame = true;
 
   private updateRequired = false;
+  /** Whether the scene is drawn on the next `signalPreparing` */
+  private drawPending = false;
   private propertyDirty = false;
+  private appliedColorVersion = 0;
+  private drawnClearColorVersion = 0;
 
   /**
-   * Creates a new UIScene instance.
-   *
-   * @param layer - Layer containing this element
-   * @param options - Configuration options
-   * @throws If resolutionFactor outside range 0.1 to 2.0
+   * @throws If samples is not a non-negative integer or, outside production builds, if
+   *   resolutionFactor is not positive
    */
   constructor(layer: UILayer, options: Partial<UISceneOptions> = {}) {
     if (process.env.NODE_ENV !== "production" && options.resolutionFactor !== undefined) {
@@ -124,9 +125,9 @@ export class UIScene extends UIElement {
 
     this.layer.signalContextRestored.on(this.onContextRestored);
     this.layer.signalCompiling.on(this.onCompiling);
+    this.layer.signalPreparing.on(this.onPreparing);
   }
 
-  /** Camera used for rendering */
   public get camera(): Camera {
     return this.cameraInternal;
   }
@@ -143,18 +144,20 @@ export class UIScene extends UIElement {
 
   /**
    * Render target resolution multiplier over the pixel density of the layer, so 1 renders as
-   * many pixels as the element covers on the screen. Range 0.1 to 2.0.
+   * many pixels as the element covers on the screen. Clamped to the range 0.1 to 2.
    */
   public get resolutionFactor(): number {
     return this.resolutionFactorInternal;
   }
 
-  /** Multisample antialiasing samples of the render target, 0 for none. WebGL1 ignores it. */
+  /**
+   * Multisample antialiasing samples of the render target, 0 for none. WebGL1 ignores it. A change
+   * frees the render target, which is allocated again and rendered on the next frame.
+   */
   public get samples(): number {
     return this.renderTarget.samples;
   }
 
-  /** Three.js scene to render */
   public get scene(): Scene {
     return this.sceneInternal;
   }
@@ -164,7 +167,6 @@ export class UIScene extends UIElement {
     return this.updateModeInternal;
   }
 
-  /** Camera used for rendering */
   public set camera(value: Camera) {
     if (this.cameraInternal !== value) {
       this.cameraInternal = value;
@@ -172,17 +174,14 @@ export class UIScene extends UIElement {
     }
   }
 
-  /** Background color for render target */
   public set clearColor(value: UIColorConfig) {
     this.clearColorInternal.set(value);
   }
 
-  /** Multiplicative tint. Alpha channel controls opacity. */
   public set color(value: UIColorConfig) {
     this.colorInternal.set(value);
   }
 
-  /** Render target resolution multiplier. Range 0.1 to 2.0. */
   public set resolutionFactor(value: number) {
     assertValidPositiveNumber(value, "UIScene.resolutionFactor");
     value = MathUtils.clamp(value, SCENE_MIN_RESOLUTION_FACTOR, SCENE_MAX_RESOLUTION_FACTOR);
@@ -191,10 +190,6 @@ export class UIScene extends UIElement {
     }
   }
 
-  /**
-   * Multisample antialiasing samples of the render target, 0 for none. WebGL1 ignores it. A change
-   * frees the render target, which is allocated again and rendered on the next frame.
-   */
   public set samples(value: number) {
     assertNotDestroyed(this, "element", "UIScene.samples");
     assertValidNonNegativeInteger(value, "UIScene.samples");
@@ -205,7 +200,6 @@ export class UIScene extends UIElement {
     }
   }
 
-  /** Three.js scene to render */
   public set scene(value: Scene) {
     if (this.sceneInternal !== value) {
       this.sceneInternal = value;
@@ -213,7 +207,6 @@ export class UIScene extends UIElement {
     }
   }
 
-  /** Controls when scene re-renders */
   public set updateMode(value: UISceneUpdateMode) {
     if (this.updateModeInternal !== value) {
       this.updateModeInternal = value;
@@ -221,24 +214,30 @@ export class UIScene extends UIElement {
     }
   }
 
-  /** Triggers re-render on next frame. Useful in MANUAL mode. */
+  /** Renders the scene again on the next frame, as MANUAL mode needs */
   public requestUpdate(): void {
     this.updateRequired = true;
   }
 
-  /** Frees resources of the scene */
   protected override destroyInternal(): void {
     this.layer.signalContextRestored.off(this.onContextRestored);
     this.layer.signalCompiling.off(this.onCompiling);
+    this.layer.signalPreparing.off(this.onPreparing);
     this.renderTarget.dispose();
     super.destroyInternal();
   }
 
-  protected override onSynchronize(renderer: WebGLRenderer): void {
+  /**
+   * Decides whether the scene is drawn on this frame, resizes the target for it and writes the
+   * color. The scene itself is drawn on `UILayer.signalPreparing`, which has the renderer.
+   */
+  protected override onSynchronize(): void {
     this.evenFrame = !this.evenFrame;
 
-    // Compared every frame rather than on layout changes, so a size change is kept until a frame
-    // that renders the scene applies it
+    /*
+     * Compared every frame rather than on layout changes, so a size change is kept until a frame
+     * that renders the scene applies it
+     */
     const pixelsPerUnit = this.layer.pixelDensity * this.resolutionFactorInternal;
     const targetWidth = Math.max(Math.round(this.width * pixelsPerUnit), 1);
     const targetHeight = Math.max(Math.round(this.height * pixelsPerUnit), 1);
@@ -250,8 +249,7 @@ export class UIScene extends UIElement {
       this.updateModeInternal === UISceneUpdateMode.EVERY_FRAME ||
       (this.updateModeInternal === UISceneUpdateMode.EVERY_SECOND_FRAME && this.evenFrame) ||
       (this.updateModeInternal === UISceneUpdateMode.ON_PROPERTIES_CHANGE && this.propertyDirty) ||
-      this.colorInternal.dirty ||
-      this.clearColorInternal.dirty ||
+      this.clearColorInternal.version !== this.drawnClearColorVersion ||
       (this.updateModeInternal === UISceneUpdateMode.ON_DIMENSIONS_CHANGE && isSizeDirty);
 
     if (isFramebufferDirty) {
@@ -259,30 +257,37 @@ export class UIScene extends UIElement {
         this.renderTarget.setSize(targetWidth, targetHeight);
       }
 
-      if (this.colorInternal.dirty) {
-        this.sceneWrapper.setProperties(this.planeHandler, {
-          color: this.colorInternal,
-        });
-        this.colorInternal.setDirtyFalse();
-      }
-
-      previousClearColor = renderer.getClearColor(previousClearColor);
-      previousClearAlpha = renderer.getClearAlpha();
-
-      renderer.setClearColor(this.clearColorInternal.getHexRGB(), this.clearColorInternal.a);
-      withRenderTarget(renderer, this.renderTarget, () => {
-        renderer.clear(true, true, false);
-        renderer.render(this.sceneInternal, this.cameraInternal);
-      });
-      renderer.setClearColor(previousClearColor, previousClearAlpha);
-      this.layer.invalidate();
-
-      this.clearColorInternal.setDirtyFalse();
+      this.drawPending = true;
       this.propertyDirty = false;
       this.updateRequired = false;
     }
-    super.onSynchronize(renderer);
+
+    if (this.colorInternal.version !== this.appliedColorVersion) {
+      this.sceneWrapper.setProperties(this.planeHandler, { color: this.colorInternal });
+      this.appliedColorVersion = this.colorInternal.version;
+    }
+    super.onSynchronize();
   }
+
+  /** Draws the scene into the target, if the frame asked for it */
+  private readonly onPreparing = (renderer: WebGLRenderer): void => {
+    if (!this.drawPending) {
+      return;
+    }
+    this.drawPending = false;
+
+    previousClearColor = renderer.getClearColor(previousClearColor);
+    previousClearAlpha = renderer.getClearAlpha();
+
+    renderer.setClearColor(this.clearColorInternal.getHexRGB(), this.clearColorInternal.a);
+    withRenderTarget(renderer, this.renderTarget, () => {
+      renderer.clear(true, true, false);
+      renderer.render(this.sceneInternal, this.cameraInternal);
+    });
+    renderer.setClearColor(previousClearColor, previousClearAlpha);
+    this.drawnClearColorVersion = this.clearColorInternal.version;
+    this.layer.invalidate();
+  };
 
   /** Render target contents live on the GPU only and are gone after a context loss */
   private readonly onContextRestored = (): void => {

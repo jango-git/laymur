@@ -4,7 +4,6 @@ import { UILayer } from "../layers/UILayer/UILayer.js";
 
 /** Objects that belong to a UI layer */
 export interface UILayerElement {
-  /** The UI layer containing this element */
   readonly layer: UILayer;
 }
 
@@ -52,11 +51,6 @@ export interface UIContentAspectElement {
   readonly signalContentAspectChanged: FerrsignView1<number>;
 }
 
-/**
- * Checks if object implements UIContentAspectElement.
- * @param obj Object to check
- * @returns True if object reports the aspect of its content
- */
 export function isUIContentAspectElement(obj: unknown): obj is UIContentAspectElement {
   return (
     typeof obj === "object" &&
@@ -66,20 +60,10 @@ export function isUIContentAspectElement(obj: unknown): obj is UIContentAspectEl
   );
 }
 
-/**
- * Checks if object implements UILayerElement.
- * @param obj Object to check
- * @returns True if object has valid layer property
- */
 export function isUILayerElement(obj: unknown): obj is UILayerElement {
   return typeof obj === "object" && obj !== null && "layer" in obj && obj.layer instanceof UILayer;
 }
 
-/**
- * Checks if object implements UIPointElement.
- * @param obj Object to check
- * @returns True if object has valid position variables
- */
 export function isUIPointElement(obj: unknown): obj is UIPointElement {
   return (
     typeof obj === "object" &&
@@ -91,11 +75,6 @@ export function isUIPointElement(obj: unknown): obj is UIPointElement {
   );
 }
 
-/**
- * Checks if object implements UIPlaneElement.
- * @param obj Object to check
- * @returns True if object has valid dimension variables
- */
 export function isUIPlaneElement(obj: unknown): obj is UIPlaneElement {
   return (
     isUIPointElement(obj) &&

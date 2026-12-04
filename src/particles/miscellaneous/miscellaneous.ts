@@ -66,18 +66,20 @@ export function toGLSLFloat(value: number): string {
 }
 
 /**
- * GLSL expression of a whole float in [0, count) from a fraction in [0, 1]: the index of the cell
- * the fraction falls in, the last cell taking 1
+ * GLSL expression of the index of the cell a fraction in [0, 1] falls in, a whole float in
+ * [0, count). A fraction of 1 falls in the last cell.
  */
 export function buildIndexExpression(fraction: string, count: number): string {
   const size = toGLSLFloat(count);
-  // Clamped below the count: at mediump precision a value just below it can round up to it
+  /* At mediump precision a value just below the count can round up to it, hence the clamp */
   return `floor(min(${fraction} * ${size}, ${size} - 0.5))`;
 }
 
-/** GLSL expression of the u that samples a gradient texture of `size` texels at t in [0, 1] */
+/**
+ * GLSL expression of the u that samples a gradient texture of `size` texels at t in [0, 1]:
+ * u = t * (size - 1) / size + 0.5 / size, the first texel center at t = 0 and the last at t = 1
+ */
 export function buildGradientCoordinate(t: string, size: number): string {
-  // Texel centers: the first stop at t = 0, the last at t = 1.
   return `${t} * ${toGLSLFloat((size - 1) / size)} + ${toGLSLFloat(0.5 / size)}`;
 }
 
@@ -154,6 +156,12 @@ export function buildGradientTexture(colors: UIColor[]): DataTexture {
   return texture;
 }
 
+/**
+ * Offsets of the values of a particle in its `builtin` property, a Matrix4 of 16 floats. Rotation
+ * is in radians, torque in radians per second, lifetime and age in seconds. Before the spawn
+ * modules run, the emitter writes random values in [0, 1) to RANDOM_A to RANDOM_E, which the
+ * shaders read, and the seed of the particle to RANDOM_F. Modules leave these six as they are.
+ */
 export const BUILTIN_OFFSET_POSITION_X = 0;
 export const BUILTIN_OFFSET_POSITION_Y = 1;
 export const BUILTIN_OFFSET_VELOCITY_X = 2;
@@ -171,13 +179,13 @@ export const BUILTIN_OFFSET_RANDOM_D = 13;
 export const BUILTIN_OFFSET_RANDOM_E = 14;
 export const BUILTIN_OFFSET_RANDOM_F = 15;
 
-/** 2^24: integers below it are exact in float32, so the builtin buffer can carry a seed */
+/** 2^24. Integers below it are exact in float32, so the builtin buffer can carry a seed. */
 const PARTICLE_SEED_RANGE = 16777216;
 
 /**
  * 32-bit integer hash (lowbias32 by C. Wellons). A bijection in which every input bit affects
  * every output bit. CPU only: GLSL ES 1.00 has no integer bit operations.
- * @param value Integer; taken modulo 2^32
+ * @param value Integer, taken modulo 2^32
  * @returns Unsigned 32-bit hash
  */
 function hashUint32(value: number): number {
@@ -191,7 +199,8 @@ function hashUint32(value: number): number {
 }
 
 /**
- * Maps a hash to [0, 1) with 24 bits: exact in float32, so a stored value stays below 1
+ * Maps a hash to [0, 1) by its top 24 bits. The value is exact in float32, so a stored value
+ * stays below 1.
  * @param hash Unsigned 32-bit hash
  * @returns Uniform value in [0, 1)
  */
@@ -200,7 +209,7 @@ function hashToUnit(hash: number): number {
 }
 
 /**
- * Seed of the particle i of an emitter: a 24-bit integer
+ * 24-bit integer seed of a particle of an emitter
  * @param emitterSeed Seed of the emitter
  * @param index Number of particles the emitter spawned before this one
  */
@@ -209,8 +218,8 @@ export function computeParticleSeed(emitterSeed: number, index: number): number 
 }
 
 /**
- * Stores a particle seed in the builtin buffer. The slot doubles as `PARTICLE_RANDOM_F`: the
- * stored value seed / 2^24 is uniform in [0, 1).
+ * Stores a particle seed in the builtin buffer. The slot doubles as `PARTICLE_RANDOM_F`, since
+ * the stored value seed / 2^24 is uniform in [0, 1).
  */
 export function writeParticleSeed(
   array: { [index: number]: number },
@@ -221,8 +230,8 @@ export function writeParticleSeed(
 }
 
 /**
- * Stream of random values of one module: one value per particle, independent of the other
- * streams. Constant for a module, so compute it once per spawn or update call.
+ * Key of a stream of random values of one module, one value per particle and independent of
+ * other streams. It is constant for a module, so compute it once per spawn or update call.
  * @param salt Salt the emitter gives the module
  * @param channel Index of the value within the module, below 64
  * @returns Stream key for `particleRandom`

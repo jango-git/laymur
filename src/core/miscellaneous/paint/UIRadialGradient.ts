@@ -13,7 +13,6 @@ export class UIRadialGradient extends UIGradient {
   private readonly options: UIRadialGradientOptions;
 
   /**
-   * @param stops Color stops, at least one
    * @param options Center in fractions of the filled box, radii in fractions of its longer side
    * @throws If the outer radius is not larger than the inner one
    */

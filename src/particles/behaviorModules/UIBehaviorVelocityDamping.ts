@@ -13,16 +13,16 @@ import {
 import { UIBehaviorModule } from "./UIBehaviorModule.js";
 
 /**
- * Reduces particle velocity over time.
- *
- * Applies exponential decay to velocity. Damping of 0 means no effect, 1 means instant stop.
+ * Damps the velocity of particles exponentially. Each second keeps (1 - damping) of it, so 0 has
+ * no effect and 1 stops the particle within a frame.
  */
 export class UIBehaviorVelocityDamping extends UIBehaviorModule<{ builtin: "Matrix4" }> {
   public readonly requiredProperties = { builtin: "Matrix4" } as const;
   private dampingInternal: UIRange;
 
   /**
-   * @param damping - Damping coefficient range (0-1). Accepts number, tuple, or range object
+   * @param damping - Share of the velocity lost per second, from 0 to 1, picked per particle from
+   * the range
    */
   constructor(damping: UIRangeConfig) {
     super();
@@ -37,12 +37,12 @@ export class UIBehaviorVelocityDamping extends UIBehaviorModule<{ builtin: "Matr
     );
   }
 
-  /** Damping coefficient range (0-1) */
+  /** Range of the share of the velocity lost per second, from 0 to 1 */
   public get damping(): UIRange {
     return this.dampingInternal;
   }
 
-  /** Damping coefficient range (0-1) */
+  /** Range of the share of the velocity lost per second, from 0 to 1 */
   public set damping(value: UIRangeConfig) {
     this.dampingInternal = resolveUIRangeConfig(value);
     assertValidUnitNumber(this.dampingInternal.min, `UIBehaviorVelocityDamping.damping.min`);

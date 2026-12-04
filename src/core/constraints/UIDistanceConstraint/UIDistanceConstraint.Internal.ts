@@ -1,21 +1,16 @@
 import { assertValidNumber } from "../../miscellaneous/asserts.js";
 import type { UISingleParameterConstraintOptions } from "../UISingleParameterConstraint/UISingleParameterConstraint.Internal.js";
 
-/** Distance constraint options */
 export interface UIDistanceConstraintOptions extends UISingleParameterConstraintOptions {
   /** Anchor on element A (0 = left or bottom, 0.5 = center, 1 = right or top) */
   anchorA: number;
   /** Anchor on element B (0 = left or bottom, 0.5 = center, 1 = right or top) */
   anchorB: number;
-  /** Distance in world units */
+  /** Distance from the anchor on A to the anchor on B (B - A) in world units. Default: 0. */
   distance: number;
 }
 
-/**
- * Validates the given distance constraint options.
- * @param options Options to validate
- * @throws If an anchor or the distance is not a finite number
- */
+/** Outside production builds, throws if an anchor or the distance is not a finite number. */
 export function assertValidDistanceConstraintOptions(
   options: Partial<UIDistanceConstraintOptions>,
 ): void {

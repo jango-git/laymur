@@ -12,7 +12,7 @@ const MONITORS = new WeakMap<WebGLRenderer, UIContextMonitor>();
  * by the time `signalRestored` fires the renderer has already recreated its GL state. Resources
  * that live on the GPU only, such as render target contents, still have to be redrawn.
  *
- * The listeners stay on the canvas for its lifetime: the monitor holds no reference to the
+ * The listeners stay on the canvas for its lifetime. The monitor holds no reference to the
  * renderer and is collected together with the canvas.
  * @internal
  */
@@ -27,7 +27,7 @@ export class UIContextMonitor {
     renderer.domElement.addEventListener("webglcontextrestored", this.onContextRestored);
   }
 
-  /** Whether the context is lost: nothing drawn until it is restored */
+  /** Whether the context is lost. Nothing is drawn until it is restored. */
   public get lost(): boolean {
     return this.lostInternal;
   }
@@ -42,11 +42,7 @@ export class UIContextMonitor {
     return this.signalRestoredInternal;
   }
 
-  /**
-   * Monitor of the renderer, created on first request.
-   * @param renderer Renderer to monitor
-   * @returns The monitor shared by all users of the renderer
-   */
+  /** Monitor shared by all users of the renderer, created on first request */
   public static for(renderer: WebGLRenderer): UIContextMonitor {
     let monitor = MONITORS.get(renderer);
     if (monitor === undefined) {

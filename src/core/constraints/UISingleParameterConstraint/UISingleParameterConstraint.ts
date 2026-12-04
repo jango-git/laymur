@@ -11,20 +11,13 @@ import type { UISingleParameterConstraintOptions } from "./UISingleParameterCons
 
 /** Base class for constraints with priority, relation, and orientation */
 export abstract class UISingleParameterConstraint extends UIConstraint {
-  /** Constraint priority */
   private priorityInternal: UIPriority;
-  /** Constraint relation */
   private relationInternal: UIRelation;
-  /** Constraint orientation */
   private orientationInternal: UIOrientation;
 
-  /** Solver constraint descriptor */
+  /** Solver handle of the constraint */
   protected abstract readonly constraint: number;
 
-  /**
-   * @param layer Layer containing this constraint
-   * @param options Constraint configuration
-   */
   constructor(layer: UILayer, options?: Partial<UISingleParameterConstraintOptions>) {
     super(layer, options?.name);
     this.priorityInternal = resolvePriority(options?.priority);
@@ -33,12 +26,10 @@ export abstract class UISingleParameterConstraint extends UIConstraint {
     this.layer.signalOrientationChanged.on(this.onOrientationChange);
   }
 
-  /** Constraint priority */
   public get priority(): UIPriority {
     return this.priorityInternal;
   }
 
-  /** Constraint relation */
   public get relation(): UIRelation {
     return this.relationInternal;
   }
@@ -62,7 +53,6 @@ export abstract class UISingleParameterConstraint extends UIConstraint {
     return !this.destroyed && this.solverWrapper.isConstraintApplied(this.constraint);
   }
 
-  /** Updates constraint priority */
   public set priority(value: UIPriority) {
     assertNotDestroyed(this, "constraint", "UISingleParameterConstraint.priority");
     if (value !== this.priorityInternal) {
@@ -71,7 +61,6 @@ export abstract class UISingleParameterConstraint extends UIConstraint {
     }
   }
 
-  /** Updates constraint relation */
   public set relation(value: UIRelation) {
     assertNotDestroyed(this, "constraint", "UISingleParameterConstraint.relation");
     if (value !== this.relationInternal) {
@@ -80,7 +69,6 @@ export abstract class UISingleParameterConstraint extends UIConstraint {
     }
   }
 
-  /** Updates the orientations the constraint is active in */
   public set orientation(value: UIOrientation) {
     assertNotDestroyed(this, "constraint", "UISingleParameterConstraint.orientation");
     if (value !== this.orientationInternal) {
@@ -89,22 +77,15 @@ export abstract class UISingleParameterConstraint extends UIConstraint {
     }
   }
 
-  /**
-   * Checks whether the constraint refers to a solver variable.
-   * @param index Solver variable index
-   * @returns True if the variable is used by the constraint
-   */
   public isUsingVariable(index: number): boolean {
     return !this.destroyed && this.solverWrapper.isConstraintUsingVariable(this.constraint, index);
   }
 
-  /** Removes constraint from solver and cleans up listeners */
   protected override destroyInternal(): void {
     this.layer.signalOrientationChanged.off(this.onOrientationChange);
     this.solverWrapper.removeConstraint(this.constraint);
   }
 
-  /** Updates constraint enabled state when layer orientation changes */
   private readonly onOrientationChange = (): void => {
     this.solverWrapper.setConstraintEnabled(this.constraint, this.enabled);
   };

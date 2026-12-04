@@ -11,13 +11,10 @@ type ProbeContext = WebGLRenderingContext | WebGL2RenderingContext;
 /** Discards errors left by earlier calls, so that the next getError reports only the next call */
 function clearErrors(gl: ProbeContext): void {
   while (gl.getError() !== gl.NO_ERROR) {
-    // Drain the error queue
+    /* Drain the error queue */
   }
 }
 
-/**
- * Checks real OffscreenCanvas support as a texture source
- */
 function probeOffscreenCanvas(gl: ProbeContext): boolean {
   if (typeof OffscreenCanvas === "undefined") {
     return false;
@@ -63,9 +60,6 @@ function probeOffscreenCanvas(gl: ProbeContext): boolean {
   }
 }
 
-/**
- * Checks sRGB support
- */
 function probeSRGB(gl: ProbeContext): boolean {
   const isWebGL2 =
     typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext;

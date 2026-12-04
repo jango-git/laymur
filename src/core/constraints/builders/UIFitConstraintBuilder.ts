@@ -16,23 +16,19 @@ export class UIFitConstraintBuilder {
    * Creates fit layout constraints.
    * @param passive Container element
    * @param active Content element that fits within container
-   * @param options Fit configuration
-   * @returns Created constraints
    */
   public static build(
     passive: UIPlaneElement,
     active: UIPlaneElement & UILayerElement,
     options: Partial<UIFitConstraintBuilderOptions> = {},
   ): {
-    /** Aspect constraint if keepActiveAspect is true */
+    /** Present when `keepActiveAspect` is true */
     activeAspectConstraint?: UIAspectConstraint;
-    /** Horizontal position constraint */
     xConstraint: UIHorizontalDistanceConstraint;
-    /** Vertical position constraint */
     yConstraint: UIVerticalDistanceConstraint;
-    /** Width constraint (ensures fitting) */
+    /** Active width less than or equal to passive width */
     widthConstraint: UIHorizontalProportionConstraint;
-    /** Height constraint (ensures fitting) */
+    /** Active height equal to passive height at priority P1 */
     heightConstraint: UIVerticalProportionConstraint;
   } {
     if (process.env.NODE_ENV !== "production" && options.anchorH !== undefined) {
@@ -43,7 +39,7 @@ export class UIFitConstraintBuilder {
     }
 
     let activeAspectConstraint: UIAspectConstraint | undefined;
-    if (options.keepActiveAspect === true) {
+    if (options.keepActiveAspect !== false) {
       activeAspectConstraint = new UIAspectConstraint(active, {
         orientation: options.orientation,
       });

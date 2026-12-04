@@ -1,12 +1,15 @@
 import type { InstancedBufferGeometry, ShaderMaterial, Vector2, WebGLRenderer } from "three";
 import { InstancedBufferAttribute, Mesh, StreamDrawUsage } from "three";
 
-import type { UIColorOutput } from "../../core/index.js";
 import {
   assertVaryingBudget,
   assertVertexAttributeBudget,
 } from "../../core/miscellaneous/asserts.js";
-import type { GLProperty, GLTypeInfo } from "../../core/miscellaneous/generic-plane/shared.js";
+import type {
+  GLProperty,
+  GLTypeInfo,
+  PlaneLayerOutput,
+} from "../../core/miscellaneous/generic-plane/shared.js";
 import { resolvePropertyUniform } from "../../core/miscellaneous/generic-plane/shared.js";
 import { BUILTIN_OFFSET_AGE, BUILTIN_OFFSET_LIFETIME } from "../miscellaneous/miscellaneous.js";
 import {
@@ -23,7 +26,7 @@ interface UpdateRangeAttribute {
 
 function setUpdateRange(attribute: InstancedBufferAttribute, count: number): void {
   const ranged = attribute as unknown as UpdateRangeAttribute;
-  // Newer three.js replaced updateRange with addUpdateRange.
+  /* Newer three.js versions have addUpdateRange, older ones updateRange */
   if (ranged.addUpdateRange !== undefined && ranged.clearUpdateRanges !== undefined) {
     ranged.clearUpdateRanges();
     ranged.addUpdateRange(0, count);
@@ -47,7 +50,7 @@ export class UIInstancedParticle extends Mesh {
     sources: string[],
     uniforms: Record<string, GLProperty>,
     varyings: Record<string, GLTypeInfo>,
-    colorOutput: UIColorOutput,
+    layerOutput: PlaneLayerOutput,
     expectedCapacity: number,
     private readonly capacityStep: number,
   ) {
@@ -56,14 +59,13 @@ export class UIInstancedParticle extends Mesh {
       sources,
       uniforms,
       varyings,
-      colorOutput,
+      layerOutput,
     );
 
     super(instancedGeometry, shaderMaterial);
 
     this.frustumCulled = false;
     this.matrixAutoUpdate = false;
-    this.matrixWorldAutoUpdate = false;
 
     this.instancedGeometry = instancedGeometry;
     this.instancedGeometry.instanceCount = 0;
@@ -101,6 +103,14 @@ export class UIInstancedParticle extends Mesh {
     return this.instancedGeometry.instanceCount;
   }
 
+  /**
+   * Never hit, since the particles are instances the geometry does not hold. A raycaster of the
+   * scene the layer is shown in would hit the base quad instead.
+   */
+  public override raycast(): void {
+    return;
+  }
+
   public createInstances(count: number): void {
     const currentInstanceCount = this.instancedGeometry.instanceCount;
     this.ensureCapacity(currentInstanceCount + count);
@@ -119,7 +129,7 @@ export class UIInstancedParticle extends Mesh {
 
   /**
    * Limits the next upload of each marked buffer to the live instances. Call only with live
-   * instances: an empty range uploads the whole buffer.
+   * instances, since an empty range uploads the whole buffer.
    */
   public limitUploadToLiveInstances(): void {
     const { instanceCount } = this.instancedGeometry;
@@ -202,7 +212,7 @@ export class UIInstancedParticle extends Mesh {
       Math.ceil(Math.max(this.capacity * 2, requiredCapacity) / this.capacityStep) *
       this.capacityStep;
 
-    // Frees the GPU buffers of the replaced attributes; the renderer uploads the new ones.
+    /* Frees the GPU buffers of the replaced attributes. The renderer uploads the new ones. */
     this.instancedGeometry.dispose();
 
     for (const name in this.propertyBuffers) {
@@ -217,7 +227,7 @@ export class UIInstancedParticle extends Mesh {
     }
 
     this.capacity = newCapacity;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- old three.js compatibility fix
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- three.js caps drawn instances by the private _maxInstanceCount
     (this.instancedGeometry as any)._maxInstanceCount = newCapacity;
   }
 

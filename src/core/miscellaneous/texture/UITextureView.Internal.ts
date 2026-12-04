@@ -16,21 +16,15 @@ interface UITextureImageSize {
   height?: number;
 }
 
-/**
- * First of the sizes that is known, that is, positive.
- * @param sizes Candidate sizes in order of preference
- * @returns The size, or the default size when none is known
- */
+/** First positive size, or the default size when none is positive */
 function firstKnownSize(...sizes: (number | undefined)[]): number {
   return sizes.find((size) => size !== undefined && size > 0) ?? TEXTURE_DEFAULT_SIZE;
 }
 
 /**
- * Reads the pixel size of a texture image: an image, a video, a canvas, a bitmap
- * or the data of a DataTexture. An image or video that is not loaded yet reports 0, which is
- * taken as unknown.
- * @param texture Texture to measure
- * @returns Width and height in pixels
+ * Pixel size of a texture image, which is one of an image, a video, a canvas, a bitmap or the
+ * data of a DataTexture. An image or video that is not loaded yet reports 0, which is taken as
+ * unknown.
  */
 export function getTextureImageSize(texture: Texture): UITextureSize {
   const image = texture.image as UITextureImageSize | null | undefined;
@@ -40,41 +34,30 @@ export function getTextureImageSize(texture: Texture): UITextureSize {
   };
 }
 
-/** Rectangle coordinates and dimensions in atlas */
+/** Rectangle in pixels, y down from the top edge */
 export interface UITextureRect {
-  /** X coordinate in pixels */
   x: number;
-  /** Y coordinate in pixels */
   y: number;
-  /** Width in pixels */
   w: number;
-  /** Height in pixels */
   h: number;
 }
 
-/** Size dimensions */
+/** Size in pixels */
 export interface UITextureSize {
-  /** Width in pixels */
   w: number;
-  /** Height in pixels */
   h: number;
 }
 
-/** Transparent padding around visible content */
+/** Transparent padding around the visible content, in world units */
 export interface UITextureTrim {
-  /** Left padding in world units */
   left: number;
-  /** Right padding in world units */
   right: number;
-  /** Top padding in world units */
   top: number;
-  /** Bottom padding in world units */
   bottom: number;
 }
 
-/** Configuration for texture atlas sprite */
+/** Sprite of a texture atlas */
 export interface UITextureAtlasConfig {
-  /** Source texture atlas */
   texture: Texture;
   /** Rectangle in atlas containing sprite */
   frame: UITextureRect;
@@ -84,7 +67,7 @@ export interface UITextureAtlasConfig {
   spriteSourceSize: UITextureRect;
   /** Original image dimensions before trimming */
   sourceSize: UITextureSize;
-  /** Scale factor for resolution independence */
+  /** Source pixels per world unit, 1 by default */
   scale?: number;
 }
 

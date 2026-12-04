@@ -22,7 +22,7 @@ import {
 } from "./UIShapeMask.Internal.js";
 
 /**
- * Analytic mask: a rectangle, rounded or not, or an ellipse cut out of the rectangle of the
+ * Analytic mask that cuts a rectangle, rounded or not, or an ellipse out of the rectangle of the
  * source. Edges can be soft, and with `clipInput` the masked part of an element stops catching
  * input as well.
  */
@@ -36,10 +36,7 @@ export class UIShapeMask extends UIMask {
   private clipInputInternal: boolean;
 
   /**
-   * Creates a new UIShapeMask instance.
-   *
    * @param source - Element or layer whose rectangle the mask follows
-   * @param options - Configuration options
    * @throws If the source is destroyed
    */
   constructor(source: UIDummy | UILayer, options: Partial<UIShapeMaskOptions> = {}) {
@@ -104,7 +101,7 @@ export class UIShapeMask extends UIMask {
   }
 
   /**
-   * Whether a point is in the visible part of the mask; the boundary is the shape itself,
+   * Whether a point is in the visible part of the mask. The boundary is the shape itself,
    * without the soft edge.
    * @param x X in layer coordinates
    * @param y Y in layer coordinates
@@ -150,7 +147,7 @@ export class UIShapeMask extends UIMask {
       (this.shapeInternal === UIMaskShape.ELLIPSE ? 1 : 0) + (this.inverted ? 2 : 0);
 
     const frame = this.computeSourceFrame();
-    // A source collapsed by the layout has no area, so nothing is inside and everything outside
+    /* A source collapsed by the layout has no area, so nothing is inside and everything outside */
     if (frame === null) {
       data.fill(0, 0, SHAPE_MASK_DATA_SHAPE_OFFSET + 3);
       data[SHAPE_MASK_DATA_ROW0_OFFSET + 2] = MASK_EMPTY_OFFSET;
@@ -162,7 +159,7 @@ export class UIShapeMask extends UIMask {
     const width = this.source.width;
     const height = this.source.height;
 
-    // The padded rectangle in the unit space of the source, so that micro scale applies to it
+    /* The padded rectangle in the unit space of the source, so that micro scale applies to it */
     const u0 = this.padding.left / width;
     const u1 = 1 - this.padding.right / width;
     const v0 = this.padding.bottom / height;
@@ -178,7 +175,10 @@ export class UIShapeMask extends UIMask {
     const centerX = originX + centerU * axisXx + centerV * axisYx;
     const centerY = originY + centerU * axisXy + centerV * axisYy;
 
-    // Micro only rotates and scales, so the axes stay perpendicular; a zero axis is degenerate
+    /*
+     * Micro only rotates and scales, so the axes stay perpendicular. A zero axis falls back to
+     * the unit axis.
+     */
     const unitXx = lengthX > 0 ? axisXx / lengthX : 1;
     const unitXy = lengthX > 0 ? axisXy / lengthX : 0;
     const unitYx = lengthY > 0 ? axisYx / lengthY : 0;

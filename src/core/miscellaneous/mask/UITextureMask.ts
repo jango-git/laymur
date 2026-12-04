@@ -38,11 +38,7 @@ export class UITextureMask extends UIMask {
   private softnessInternal: number;
 
   /**
-   * Creates a new UITextureMask instance.
-   *
    * @param source - Element or layer whose rectangle the mask follows
-   * @param texture - Texture or atlas frame holding the mask
-   * @param options - Configuration options
    * @throws If the source is destroyed
    */
   constructor(
@@ -109,7 +105,7 @@ export class UITextureMask extends UIMask {
     const determinant =
       frame === null ? 0 : frame.axisXx * frame.axisYy - frame.axisYx * frame.axisXy;
 
-    // A source with no area puts every point outside of the frame
+    /* A source with no area puts every point outside of the frame */
     if (frame === null || Math.abs(determinant) < Number.EPSILON) {
       data.fill(0, 0, TEXTURE_MASK_DATA_PARAMETERS_OFFSET);
       data[TEXTURE_MASK_DATA_ROW0_OFFSET + 2] = MASK_EMPTY_OFFSET;
@@ -119,9 +115,11 @@ export class UITextureMask extends UIMask {
 
     const { originX, originY, axisXx, axisXy, axisYx, axisYy } = frame;
 
-    // The inverse of origin + u * axisX + v * axisY maps the layer onto the unit square of the
-    // source. The trimmed frame spans [left, 1 - right] x [bottom, 1 - top] of that square and is
-    // rescaled onto a unit square of its own.
+    /*
+     * The inverse of origin + u * axisX + v * axisY maps the layer onto the unit square of the
+     * source. The trimmed frame spans [left, 1 - right] x [bottom, 1 - top] of that square and is
+     * rescaled onto a unit square of its own.
+     */
     const trim = view.trim;
     const frameLeft = trim.left / view.width;
     const frameBottom = trim.bottom / view.height;
@@ -142,7 +140,7 @@ export class UITextureMask extends UIMask {
     data[TEXTURE_MASK_DATA_ROW1_OFFSET + 1] = frameVPerY;
     data[TEXTURE_MASK_DATA_ROW1_OFFSET + 2] = frameVOffset;
 
-    // The UV transform of the frame (column-major elements) composed with the map above
+    /* The UV transform of the frame (column-major elements) composed with the map above */
     const uv = view.calculateUVTransform(TEMP_UV_TRANSFORM).elements;
     data[TEXTURE_MASK_DATA_UV_ROW0_OFFSET] = uv[0] * frameUPerX + uv[3] * frameVPerX;
     data[TEXTURE_MASK_DATA_UV_ROW0_OFFSET + 1] = uv[0] * frameUPerY + uv[3] * frameVPerY;

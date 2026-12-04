@@ -6,11 +6,7 @@ import { buildGradientTexture } from "../miscellaneous/miscellaneous.js";
 import { buildColorOverLifeSource } from "../shaders/UIRenderingColorOverLife.js";
 import { UIRenderingModule } from "./UIRenderingModule.js";
 
-/**
- * Colors particles based on lifetime progression.
- *
- * Interpolates through color gradient as particles age from birth to death.
- */
+/** Colors particles along a gradient from birth to death */
 export class UIRenderingColorOverLife extends UIRenderingModule {
   public override readonly requiredProperties: Record<string, UIPropertyName> = {
     builtin: "Matrix4",
@@ -19,7 +15,7 @@ export class UIRenderingColorOverLife extends UIRenderingModule {
   public readonly source: string;
 
   /**
-   * @param colors - Color gradient stops from birth to death
+   * @param colors - Gradient stops, evenly spaced from birth to death
    */
   constructor(colors: UIColor[]) {
     super();

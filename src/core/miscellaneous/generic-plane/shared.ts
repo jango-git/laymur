@@ -8,6 +8,16 @@ import { UIAffineMatrix3 } from "../UIAffineMatrix3.js";
 import type { UIColorOutput } from "../UIColorOutput.js";
 import { checkSRGBSupport } from "../webglCapabilities.js";
 
+/** What the planes of one layer share */
+export interface PlaneLayerOutput {
+  readonly colorOutput: UIColorOutput;
+  /** Opacity of the layer, one uniform read by every plane of the layer */
+  readonly opacity: IUniform<number>;
+}
+
+/** Name of the uniform holding the opacity of the layer */
+export const LAYER_OPACITY_UNIFORM = "laymurLayerOpacity";
+
 export type UIProperty =
   Texture | UIColor | Vector2 | Vector3 | Vector4 | Matrix3 | Matrix4 | number;
 
@@ -48,8 +58,8 @@ export interface GLTypeInfo {
   columnCount: number;
   instantiable: boolean;
   /**
-   * Whether a mat3 is stored as a 2D affine transform: three columns of two floats, the bottom
-   * row taken as (0, 0, 1). See UIAffineMatrix3.
+   * Whether a mat3 is stored as a 2D affine transform, as three columns of two floats with the
+   * bottom row taken as (0, 0, 1). See UIAffineMatrix3.
    */
   affine?: boolean;
 }
@@ -60,11 +70,11 @@ export interface GLProperty {
 }
 
 export interface HSLAdjustment {
-  /** Hue shift in turns (degrees / 360); wrapped with fract() in the shader. */
+  /** Hue shift in turns (degrees / 360), wrapped in the shader */
   h: number;
-  /** Saturation multiplier. */
+  /** Saturation multiplier */
   s: number;
-  /** Lightness offset. */
+  /** Lightness offset */
   l: number;
 }
 
@@ -237,7 +247,7 @@ export function arePropertiesPartiallyCompatible(
     const infoFull = full[key].glslTypeInfo;
     const infoPartial = partial[key].glslTypeInfo;
 
-    // An affine mat3 and a full one share the GLSL type but not the layout
+    /* An affine mat3 and a full one share the GLSL type but not the layout */
     if (
       infoFull.glslTypeName !== infoPartial.glslTypeName ||
       infoFull.bufferSize !== infoPartial.bufferSize
@@ -320,15 +330,11 @@ export function isSameMaskVariant(
   return a.program === b.program && a.samplerTexture === b.samplerTexture;
 }
 
-/**
- * Index of the zIndex in Matrix4.elements: the zIndex is carried in translation z rather than as a
- * separate field.
- */
-export const TRANSFORM_ZINDEX_OFFSET = 14;
+/** Index of the depth in Matrix4.elements, carried as the z of the translation */
+export const TRANSFORM_DEPTH_OFFSET = 14;
 
-/** Extracts zIndex from transform matrix (translation.z component) */
-export function extractZIndex(transform: Matrix4): number {
-  return transform.elements[TRANSFORM_ZINDEX_OFFSET];
+export function extractDepth(transform: Matrix4): number {
+  return transform.elements[TRANSFORM_DEPTH_OFFSET];
 }
 
 /**
@@ -336,7 +342,6 @@ export function extractZIndex(transform: Matrix4): number {
  * filled from the packed varyings at the start of main (see varyingPacking.ts).
  * @param fieldDeclarations Packed varying and p_* global declarations
  * @param fieldAssignments Statements filling the p_* globals from the packed varyings
- * @param colorOutput Color the layer of the plane writes
  * @param maskProgram Program of the mask, for masked planes only
  */
 export function buildGenericPlaneFragmentShader(
@@ -350,25 +355,22 @@ export function buildGenericPlaneFragmentShader(
   maskProgram?: UIMaskProgram,
 ): string {
   return /* glsl */ `
-    // Defines
     #define PI 3.14159265359
     #define SRGB_SUPPORTED ${checkSRGBSupport() ? "1" : "0"}
     ${maskProgram === undefined ? "" : "#define LAYMUR_MASK_DERIVATIVES"}
 
-    // Uniforms
+    uniform float ${LAYER_OPACITY_UNIFORM};
     ${uniformDeclarations.join("\n")}
 
-    // Packed varyings and the fields read from them
     ${fieldDeclarations.join("\n")}
 
-    // The unit quad position equals its uv
+    /* The unit quad position equals its uv */
     #define p_position vec3(p_uv, 0.0)
 
     #include <alphahash_pars_fragment>
 
     ${buildColorOutputDeclarations(colorOutput)}
 
-    // sRGB decode helper
     vec4 srgbTexture2D(sampler2D textureSampler, vec2 uv) {
       #if SRGB_SUPPORTED
         return texture2D(textureSampler, uv);
@@ -378,8 +380,7 @@ export function buildGenericPlaneFragmentShader(
       #endif
     }
 
-    // HSL adjustment helpers.
-    // p_instanceHSL = (hue in turns, saturation multiplier, lightness offset).
+    /* p_instanceHSL is (hue shift in turns, saturation multiplier, lightness offset) */
     vec3 rgbToHsl(vec3 color) {
       float maxChannel = max(color.r, max(color.g, color.b));
       float minChannel = min(color.r, min(color.g, color.b));
@@ -437,22 +438,24 @@ export function buildGenericPlaneFragmentShader(
       return hslToRgb(hsl);
     }
 
-    // Mask coverage, masked planes only
     ${maskProgram?.fragmentSource ?? ""}
 
-    // Source must define vec4 draw() function
+    #include <logdepthbuf_pars_fragment>
+
+    /* The source defines vec4 draw() */
     ${source}
     void main() {
+      #include <logdepthbuf_fragment>
       ${fieldAssignments.join("\n")}
 
       vec4 diffuseColor = draw();
 
-      // Skip the HSL roundtrip entirely for the default (identity) case.
       if (p_instanceHSL != vec3(0.0, 1.0, 0.0)) {
         diffuseColor.rgb = applyInstanceHSL(diffuseColor.rgb);
       }
 
       ${maskProgram === undefined ? "" : `diffuseColor.a *= ${maskProgram.coverage};`}
+      diffuseColor.a *= ${LAYER_OPACITY_UNIFORM};
 
       if (diffuseColor.a <= ${alphaTestValue.toFixed(8)}) {
         discard;

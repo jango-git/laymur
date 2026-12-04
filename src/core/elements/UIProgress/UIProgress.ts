@@ -18,11 +18,15 @@ import { PROGRESS_DEFAULT_VALUE } from "./UIProgress.Internal.js";
 
 /** Progress bar with customizable fill direction */
 export class UIProgress extends UIElement {
-  /** Texture displayed by this element */
   public readonly texture: UITextureView;
 
   private readonly colorInternal: UIColor;
   private readonly textureTransform: Matrix3;
+  private appliedColorVersion = 0;
+  private appliedTextureVersion = 0;
+  private appliedUVTransformVersion = 0;
+  private appliedTrimVersion = 0;
+  private appliedMaskFunctionVersion = 0;
   private readonly textureResolution: Vector2;
 
   private maskFunctionInternal: UIProgressMaskFunction;
@@ -30,15 +34,7 @@ export class UIProgress extends UIElement {
   private progressDirty = false;
   private textureResolutionDirty = false;
 
-  /**
-   * Creates a new UIProgress instance.
-   *
-   * Defaults size to texture dimensions if width and height not provided.
-   *
-   * @param layer - Layer containing this element
-   * @param texture - Texture to display
-   * @param options - Configuration options
-   */
+  /** Width and height default to the size of the texture */
   constructor(layer: UILayer, texture: UITextureConfig, options: Partial<UIProgressOptions> = {}) {
     if (process.env.NODE_ENV !== "production" && options.progress !== undefined) {
       assertValidNumber(options.progress, "UIProgress.constructor.options.progress");
@@ -49,7 +45,7 @@ export class UIProgress extends UIElement {
     const textureTransform = textureView.calculateUVTransform();
     const textureResolution = textureView.getResolution();
 
-    // A copy: the caller may pass the same options to several elements
+    /* Copied, since the caller may pass the same options to several elements */
     options = {
       ...options,
       width: options.width ?? textureView.width,
@@ -94,17 +90,15 @@ export class UIProgress extends UIElement {
     return this.maskFunctionInternal;
   }
 
-  /** Progress from 0 (empty) to 1 (full) */
+  /** Progress from 0 (empty) to 1 (full). Values outside are clamped. */
   public get progress(): number {
     return this.progressInternal;
   }
 
-  /** Multiplicative tint. Alpha channel controls opacity. */
   public set color(value: UIColorConfig) {
     this.colorInternal.set(value);
   }
 
-  /** Function controlling fill direction and shape */
   public set maskFunction(value: UIProgressMaskFunction) {
     if (this.maskFunctionInternal !== value) {
       this.maskFunctionInternal = value;
@@ -112,7 +106,6 @@ export class UIProgress extends UIElement {
     }
   }
 
-  /** Progress from 0 (empty) to 1 (full). Clamped. */
   public set progress(value: number) {
     assertValidNumber(value, "UIProgress.progress");
     value = MathUtils.clamp(value, 0, 1);
@@ -122,7 +115,6 @@ export class UIProgress extends UIElement {
     }
   }
 
-  /** Frees resources of the progress bar */
   protected override destroyInternal(): void {
     this.texture.signalDimensionsChanged.off(this.onTextureDimensionsChanged);
     super.destroyInternal();
@@ -131,22 +123,22 @@ export class UIProgress extends UIElement {
   protected override setPlaneTransform(): void {
     let properties: Record<string, UIProperty> | undefined;
 
-    if (this.colorInternal.dirty) {
+    if (this.colorInternal.version !== this.appliedColorVersion) {
       properties ??= {};
       properties["color"] = this.colorInternal;
-      this.colorInternal.setDirtyFalse();
+      this.appliedColorVersion = this.colorInternal.version;
     }
 
-    if (this.texture.textureDirty) {
+    if (this.texture.textureVersion !== this.appliedTextureVersion) {
       properties ??= {};
       properties["texture"] = this.texture.texture;
-      this.texture.setTextureDirtyFalse();
+      this.appliedTextureVersion = this.texture.textureVersion;
     }
 
-    if (this.texture.uvTransformDirty) {
+    if (this.texture.uvTransformVersion !== this.appliedUVTransformVersion) {
       properties ??= {};
       properties["textureTransform"] = this.texture.calculateUVTransform(this.textureTransform);
-      this.texture.setUVTransformDirtyFalse();
+      this.appliedUVTransformVersion = this.texture.uvTransformVersion;
     }
 
     if (this.progressDirty) {
@@ -161,22 +153,23 @@ export class UIProgress extends UIElement {
       this.textureResolutionDirty = false;
     }
 
-    if (this.maskFunction.dirty) {
+    if (this.maskFunction.version !== this.appliedMaskFunctionVersion) {
       properties ??= {};
       const maskProperties = this.maskFunction.enumerateProperties();
       for (const key in maskProperties) {
         properties[key] = maskProperties[key];
       }
-      this.maskFunction.setDirtyFalse();
+      this.appliedMaskFunctionVersion = this.maskFunction.version;
     }
 
     if (properties) {
       this.sceneWrapper.setProperties(this.planeHandler, properties);
     }
 
-    const isTransformDirty = this.micro.dirty || this.texture.trimDirty || this.placementDirty;
+    const transformChanged =
+      this.texture.trimVersion !== this.appliedTrimVersion || this.placementChanged;
 
-    if (isTransformDirty) {
+    if (transformChanged) {
       const micro = this.micro;
       const textureTrim = scaleTrim(
         this.texture.trim,
@@ -208,15 +201,13 @@ export class UIProgress extends UIElement {
           textureTrim.bottom,
         ),
       );
-      this.micro.setDirtyFalse();
-      this.texture.setTrimDirtyFalse();
-      this.setPlacementDirtyFalse();
+      this.appliedTrimVersion = this.texture.trimVersion;
+      this.recordPlacement();
     }
   }
 
   private readonly onTextureDimensionsChanged = (width: number, height: number): void => {
-    // The resolution follows the texture even when constraints already hold the element at
-    // its size
+    /* The resolution follows the texture even when constraints hold the element at its size */
     this.textureResolutionDirty = true;
     if (this.width !== width || this.height !== height) {
       this.width = width;
@@ -265,14 +256,13 @@ export class UIProgress extends UIElement {
       ),
     );
 
-    this.colorInternal.setDirtyFalse();
-    this.texture.setTextureDirtyFalse();
-    this.texture.setUVTransformDirtyFalse();
-    this.texture.setTrimDirtyFalse();
+    this.appliedColorVersion = this.colorInternal.version;
+    this.appliedTextureVersion = this.texture.textureVersion;
+    this.appliedUVTransformVersion = this.texture.uvTransformVersion;
+    this.appliedTrimVersion = this.texture.trimVersion;
     this.progressDirty = false;
     this.textureResolutionDirty = false;
-    this.maskFunctionInternal.setDirtyFalse();
-    this.micro.setDirtyFalse();
-    this.setPlacementDirtyFalse();
+    this.appliedMaskFunctionVersion = this.maskFunctionInternal.version;
+    this.recordPlacement();
   }
 }

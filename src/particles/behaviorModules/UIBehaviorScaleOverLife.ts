@@ -21,10 +21,9 @@ import {
 import { UIBehaviorModule } from "./UIBehaviorModule.js";
 
 /**
- * Animates particle scale over lifetime.
- *
- * Interpolates between scale anchors based on particle age, with the easing within each span
- * between two anchors. Requires at least 2 anchors.
+ * Animates particle scale through anchors evenly spaced from birth to death, with the easing
+ * within each span between two anchors. The anchors set the Y scale, and the X scale is the Y
+ * scale times the aspect ratio.
  */
 export class UIBehaviorScaleOverLife extends UIBehaviorModule<{ builtin: "Matrix4" }> {
   public readonly requiredProperties = { builtin: "Matrix4" } as const;
@@ -34,8 +33,9 @@ export class UIBehaviorScaleOverLife extends UIBehaviorModule<{ builtin: "Matrix
   private aspectInternal: number;
 
   /**
-   * @param scales - Scale anchor points. Each accepts number, tuple, or range object
-   * @param aspect - Width/height ratio. Accepts number or texture
+   * @param scales - Y scale anchors, at least two. A particle samples every range anchor at one
+   * random point, the same for all anchors.
+   * @param aspect - Width to height ratio, as a number or taken from a texture
    * @param easing - Easing within each span between two anchors
    */
   constructor(
@@ -98,7 +98,7 @@ export class UIBehaviorScaleOverLife extends UIBehaviorModule<{ builtin: "Matrix
       );
 
       const segment = (this.scales.length - 1) * lifeT;
-      // The last span also takes lifeT = 1, of a particle that outlives its lifetime this frame
+      /* The last span also takes lifeT = 1, of a particle that outlives its lifetime */
       const index = Math.min(Math.floor(segment), this.scales.length - 2);
 
       const scaleT = particleRandom(array, itemOffset, scaleStream);

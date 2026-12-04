@@ -1,6 +1,5 @@
 import { buildIndexExpression } from "../miscellaneous/miscellaneous.js";
 
-/** Source that draws one texture region */
 export const textureSource = /* glsl */ `
 vec4 draw() {
   vec2 transformedUV = (p_textureTransform * vec3(p_uv, 1.0)).xy;

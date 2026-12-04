@@ -2,14 +2,8 @@ import type { UIPlaneElement, UIPointElement } from "../../miscellaneous/shared.
 import { UIInterpolationConstraint } from "../UIInterpolationConstraint/UIInterpolationConstraint.js";
 import type { UIVerticalInterpolationConstraintOptions } from "./UIVerticalInterpolationConstraint.Internal.js";
 
-/** Positions element C vertically between A and B based on interpolation factor */
+/** Positions element C vertically between A and B by the interpolation factor `t` */
 export class UIVerticalInterpolationConstraint extends UIInterpolationConstraint {
-  /**
-   * @param a First element
-   * @param b Second element
-   * @param c Element to position between A and B
-   * @param options Interpolation configuration
-   */
   constructor(
     a: UIPointElement | UIPlaneElement,
     b: UIPointElement | UIPlaneElement,

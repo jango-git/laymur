@@ -18,15 +18,11 @@ export enum UISceneUpdateMode {
   MANUAL = 5,
 }
 
-/** Configuration options for UIScene */
 export interface UISceneOptions extends UIElementOptions {
   /** Multiplicative tint */
   color: UIColorConfig;
-  /** Three.js scene to render */
   scene: Scene;
-  /** Camera used for rendering */
   camera: Camera;
-  /** When to re-render */
   updateMode: UISceneUpdateMode;
   /**
    * Render target resolution multiplier over the pixel density of the layer, so 1 renders as
@@ -35,7 +31,6 @@ export interface UISceneOptions extends UIElementOptions {
   resolutionFactor: number;
   /** Background color */
   clearColor: UIColorConfig;
-  /** Whether to use depth buffer */
   enableDepthBuffer: boolean;
   /**
    * Multisample antialiasing samples of the render target, 0 for none. WebGL1 has no multisampled

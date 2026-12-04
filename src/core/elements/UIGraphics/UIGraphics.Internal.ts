@@ -8,7 +8,6 @@ import type {
 } from "../../miscellaneous/paint/UIPaint.Internal.js";
 import type { UIElementOptions } from "../UIElement/UIElement.Internal.js";
 
-/** Configuration options for UIGraphics */
 export interface UIGraphicsOptions extends UIElementOptions {
   /** Multiplicative tint */
   color: UIColorConfig;
@@ -43,9 +42,7 @@ export interface UIGraphicsShape {
    * by half the stroke on each side.
    */
   box: UIPaintBox;
-  /** Fill, if any */
   fill?: UIPaint;
-  /** Stroke, if any */
   stroke?: {
     paint: UIPaint;
     width: number;

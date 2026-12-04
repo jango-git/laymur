@@ -1,10 +1,9 @@
 import type { UITextSpanConfig } from "../../miscellaneous/text-span/UITextSpan.Internal.js";
 import type { UIResolvedTextStyle } from "../../miscellaneous/text-style/UITextStyle.Internal.js";
 
-/** Text content configuration */
+/** Text as a string, a span config or an array of them */
 export type UITextContent = (UITextSpanConfig | string)[] | UITextSpanConfig | string;
 
-/** Text dimensions */
 export interface UITextSize {
   /** Width in pixels */
   width: number;
@@ -12,7 +11,6 @@ export interface UITextSize {
   height: number;
 }
 
-/** Text chunk metrics */
 export interface UIChunkMetrics extends UITextSize {
   /** Baseline offset from top in pixels */
   baseline: number;
@@ -24,20 +22,14 @@ export interface UIChunkMetrics extends UITextSize {
   overhangRight: number;
 }
 
-/** Styled text chunk */
 export interface UITextChunk {
-  /** Text content */
   text: string;
-  /** Resolved style */
   style: UIResolvedTextStyle;
-  /** Chunk metrics */
   metrics: UIChunkMetrics;
   /** Resolved bidirectional class used for visual reordering */
   bidiClass: number;
 }
 
-/** Line of text chunks */
 export interface UITextLine extends UIChunkMetrics {
-  /** Chunks in this line */
   chunks: UITextChunk[];
 }

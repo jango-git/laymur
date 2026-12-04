@@ -5,6 +5,8 @@ import {
   InstancedBufferGeometry,
   Matrix3,
   Matrix4,
+  NoBlending,
+  NormalBlending,
   ShaderMaterial,
   Uint16BufferAttribute,
   Vector2,
@@ -14,10 +16,13 @@ import {
 
 import { UIColor } from "../../color/UIColor.js";
 import type { UIMaskProgram } from "../../mask/UIMask.Internal.js";
-import type { UIColorOutput } from "../../UIColorOutput.js";
 import { UITransparencyMode } from "../../UITransparencyMode.js";
-import type { GLProperty, PlaneMaskVariant, UIProperty } from "../shared.js";
-import { buildGenericPlaneFragmentShader, resolveGLSLTypeInfo } from "../shared.js";
+import type { GLProperty, PlaneLayerOutput, PlaneMaskVariant, UIProperty } from "../shared.js";
+import {
+  buildGenericPlaneFragmentShader,
+  LAYER_OPACITY_UNIFORM,
+  resolveGLSLTypeInfo,
+} from "../shared.js";
 import type { VaryingFieldSpec } from "../varyingPacking.js";
 import { isIdentifierReferenced, packVaryings } from "../varyingPacking.js";
 import type { PackedFieldSpec, PackedLayout } from "./UIGenericInstancedPlane.Layout.js";
@@ -49,10 +54,7 @@ export const INITIAL_CAPACITY = 1;
 
 const TEMP_COLOR_VECTOR = new Vector4();
 
-/**
- * Flattens a property value into the array.
- * @param affine Write a Matrix3 as a 2D affine transform: its three columns without the bottom row
- */
+/** @param affine Write a Matrix3 as a 2D affine transform, its three columns without the bottom row */
 export function writePropertyToArray(
   value: UIProperty,
   array: Float32Array,
@@ -112,10 +114,10 @@ const MASK_TEXTURE_UNIFORM = "laymurMaskTexture";
 
 /**
  * The transform is a Matrix4, but the plane is a unit quad at z = 0 and every element transform
- * is affine: the z basis column only ever multiplies 0 and the bottom row is always (0, 0, 0, 1).
+ * is affine. The z basis column only ever multiplies 0 and the bottom row is always (0, 0, 0, 1).
  * Only the x basis, y basis and translation columns are stored, without their w components, and
  * the shader applies them as mat3(xBasis, yBasis, translation) * vec3(position.xy, 1.0).
- * Translation z is the zIndex, see TRANSFORM_ZINDEX_OFFSET.
+ * Translation z is the depth, see TRANSFORM_DEPTH_OFFSET.
  */
 const BUILTIN_TRANSFORM_SPEC: PackedFieldSpec = {
   name: BUILTIN_TRANSFORM,
@@ -167,9 +169,11 @@ export function buildMaterial(
   layout: PackedLayout,
   transparency: UITransparencyMode,
   mask: PlaneMaskVariant | null,
-  colorOutput: UIColorOutput,
+  layerOutput: PlaneLayerOutput,
 ): { material: ShaderMaterial; varyingRowCount: number } {
-  const uniforms: Record<string, { value: unknown }> = {};
+  const uniforms: Record<string, { value: unknown }> = {
+    [LAYER_OPACITY_UNIFORM]: layerOutput.opacity,
+  };
   const uniformDeclarations: string[] = [];
 
   for (const name in uniformProperties) {
@@ -185,7 +189,7 @@ export function buildMaterial(
     uniforms[MASK_TEXTURE_UNIFORM] = { value: mask?.samplerTexture ?? null };
   }
 
-  // Every value the fragment shader may read, as p_* fields
+  /* Every value the fragment shader may read, as p_* fields */
   const candidates: VaryingFieldSpec[] = [
     { name: "p_uv", glslTypeName: "vec2", components: ["uv.x", "uv.y"] },
   ];
@@ -210,9 +214,9 @@ export function buildMaterial(
   let maskVertex = "";
   if (maskProgram !== undefined) {
     candidates.push(...maskProgram.varyings);
-    // worldPosition.z carries the zIndex, the mask map only takes the plane position
+    /* layerPosition.z carries the depth, the mask map only takes the plane position */
     maskVertex = /* glsl */ `
-      vec3 maskPoint = vec3(worldPosition.xy, 1.0);
+      vec3 maskPoint = vec3(layerPosition.xy, 1.0);
       ${maskProgram.buildVertex((name) => resolvePackedField(layout, name).expression)}
     `;
   }
@@ -220,8 +224,10 @@ export function buildMaterial(
   const alphaTestValue = 0.0075;
   const premultipliedAlpha = transparency === UITransparencyMode.BLEND;
 
-  // Only fields the fragment shader reads take varyings: the blend factor, for one, is read by
-  // premultiplied shaders only. The shader without fields tells which ones it reads.
+  /*
+   * Only fields the fragment shader reads take varyings. The blend factor, for one, is read by
+   * premultiplied shaders only. The shader without fields tells which ones it reads.
+   */
   const unpackedFragment = buildGenericPlaneFragmentShader(
     uniformDeclarations,
     [],
@@ -229,7 +235,7 @@ export function buildMaterial(
     source,
     alphaTestValue,
     premultipliedAlpha,
-    colorOutput,
+    layerOutput.colorOutput,
     maskProgram,
   );
   const fields = candidates.filter(({ name }) => isIdentifierReferenced(unpackedFragment, name));
@@ -243,12 +249,13 @@ export function buildMaterial(
   }
 
   const vertexShader = /* glsl */ `
+    #include <common>
+    #include <logdepthbuf_pars_vertex>
+
     ${buildPackedAttributeDeclarations(layout).join("\n")}
 
-    // Uniforms
     ${uniformDeclarations.join("\n")}
 
-    // Packed varyings
     ${packed.declarations.join("\n")}
 
     void main() {
@@ -257,8 +264,9 @@ export function buildMaterial(
         return;
       }
 
-      vec3 worldPosition = ${transform} * vec3(position.xy, 1.0);
-      gl_Position = projectionMatrix * vec4(worldPosition, 1.0);
+      vec3 layerPosition = ${transform} * vec3(position.xy, 1.0);
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(layerPosition, 1.0);
+      #include <logdepthbuf_vertex>
       ${maskVertex}
 
       ${packed.vertexAssignments.join("\n")}
@@ -272,7 +280,7 @@ export function buildMaterial(
     source,
     alphaTestValue,
     premultipliedAlpha,
-    colorOutput,
+    layerOutput.colorOutput,
     maskProgram,
   );
 
@@ -280,11 +288,16 @@ export function buildMaterial(
     uniforms,
     vertexShader,
     fragmentShader,
-    transparent: transparency === UITransparencyMode.BLEND,
+    /*
+     * Every plane is drawn with the transparent objects, so that renderOrder alone orders HASH
+     * planes among BLEND ones. HASH planes write their color as it is.
+     */
+    transparent: true,
+    blending: transparency === UITransparencyMode.BLEND ? NormalBlending : NoBlending,
     alphaTest: alphaTestValue,
     alphaHash: transparency === UITransparencyMode.HASH,
     depthWrite: false,
-    depthTest: false,
+    depthTest: true,
     side: DoubleSide,
     forceSinglePass: true,
     premultipliedAlpha,
@@ -297,10 +310,7 @@ export function buildMaterial(
   return { material, varyingRowCount: packed.rowCount };
 }
 
-/**
- * Shift buffer region within the same array.
- * Uses copyWithin for efficient memory moves with correct overlap handling.
- */
+/** Moves `count` items by `delta` items within the array. Overlapping ranges are handled. */
 export function shiftBufferRegion(
   array: Float32Array,
   itemSize: number,
@@ -319,9 +329,6 @@ export function shiftBufferRegion(
   array.copyWithin(dstOffset, srcOffset, srcOffset + length);
 }
 
-/**
- * Copy data between two different buffers.
- */
 export function copyBetweenBuffers(
   src: Float32Array,
   srcOffset: number,

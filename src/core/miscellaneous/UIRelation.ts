@@ -10,12 +10,6 @@ export enum UIRelation {
   GREATER_THAN = 2,
 }
 
-/**
- * Converts relation to solver operator.
- * @param relation Relation type
- * @returns Solver operator
- * @throws If relation is invalid
- */
 export function convertRelation(relation: UIRelation): Operator {
   switch (relation) {
     case UIRelation.EQUAL:
@@ -29,11 +23,7 @@ export function convertRelation(relation: UIRelation): Operator {
   }
 }
 
-/**
- * Resolves optional relation.
- * @param relation Relation to resolve
- * @returns Relation or EQUAL if undefined
- */
+/** EQUAL when undefined */
 export function resolveRelation(relation?: UIRelation): UIRelation {
   return relation ?? UIRelation.EQUAL;
 }

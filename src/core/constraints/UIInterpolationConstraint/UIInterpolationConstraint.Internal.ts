@@ -3,7 +3,6 @@ import type { UISingleParameterConstraintOptions } from "../UISingleParameterCon
 
 export const DEFAULT_T = 0.5;
 
-/** Interpolation constraint options */
 export interface UIInterpolationConstraintOptions extends UISingleParameterConstraintOptions {
   /** Anchor on element A (0 = left or bottom, 0.5 = center, 1 = right or top) */
   anchorA: number;
@@ -15,11 +14,7 @@ export interface UIInterpolationConstraintOptions extends UISingleParameterConst
   t: number;
 }
 
-/**
- * Validates the given interpolation constraint options.
- * @param options Options to validate
- * @throws If an anchor or the interpolation factor is not a finite number
- */
+/** Outside production builds, throws if an anchor or the factor `t` is not a finite number */
 export function assertValidInterpolationConstraintOptions(
   options: Partial<UIInterpolationConstraintOptions>,
 ): void {

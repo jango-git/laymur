@@ -22,7 +22,8 @@
 - **Text effects** - gradient fills, stacked outlines, shadows and glows, drawn at screen resolution
 - **Color adjustment** - per-element hue/saturation/lightness and additive blend mode
 - **Resize policies** - Cover, Fit, FixedHeight, FixedWidth, Cross strategies
-- **Layers in the scene** - a layer drawn into a texture and shown on a plane or any mesh of the 3D scene
+- **Layers in the scene** - a layer drawn into a texture for any mesh, or straight into the 3D scene among its objects, with input from the page
+- **Three.js objects as elements** - meshes and skeletons of your own laid out by constraints, ordered and masked with the other elements
 - **Modular particles** - separate `laymur/particles` entry point, import only if needed
 - **Debug overlay** - separate `laymur/debug` entry point, constraint visualization
 
@@ -61,7 +62,7 @@ laymur.
 ### Private members
 
 The published code prefixes the names of class members outside the API with `_private_`, for
-example `_private_dirtyInternal`. A minifier does not shorten property names unless told which
+example `_private_versionInternal`. A minifier does not shorten property names unless told which
 ones are safe, so give it the prefix:
 
 - terser: `mangle: { properties: { regex: /^_private_/ } }`
@@ -70,19 +71,17 @@ ones are safe, so give it the prefix:
 With the rule the minified library is about 28% smaller than without it. The type declarations
 keep the names of the sources.
 
-## Visual Editor & Live Examples
-
-Check out visual editor and interactive examples at:
-
-**[EDITOR](https://jango-git.github.io/laymur-docs/editor/index.html)**
-
-**[EXAMPLES](https://jango-git.github.io/laymur/examples/index.html)**
-
 ## Core Concepts
 
 ### 1. Layers & Elements
 
-`UIViewportLayer` manages coordinate system, canvas scaling, and input. All UI elements attach to a layer.
+All UI elements attach to a layer. The kinds of layer differ only in where they draw:
+
+| Layer             | Draws                                                             |
+| ----------------- | ----------------------------------------------------------------- |
+| `UIViewportLayer` | onto the canvas, over the scene, with the input of the page       |
+| `UITextureLayer`  | into a texture, see [Texture layers](#texture-layers)             |
+| `UIWorldLayer`    | straight into a scene of yours, see [World layers](#world-layers) |
 
 ```typescript
 import { UIViewportLayer, UIImage, UIMode, UIResizePolicyFixedHeight } from "laymur";
@@ -115,9 +114,16 @@ const layer = new UIViewportLayer({
 
 Inside the range, constraints for only landscape or only portrait are disabled, so the layout needs rules for the square orientation. Resize policies take an optional square target, and without it a square layer is scaled like a portrait one.
 
-Each frame the layer fires `signalRendering` with the time since the previous frame, then `signalSynchronizing`, and then draws. State changes on `signalRendering`, and elements write it into the scene on `signalSynchronizing`, so a change made by any handler is drawn on the same frame. An object of your own drawn with the layer catches up on `signalSynchronizing`.
+Each frame `render` fires `signalUpdating` with the time since the previous frame, then `signalSynchronizing`, then `signalPreparing` with the renderer, and then draws. A hidden layer fires none of them.
 
-A layer drawn into a render target, as by a postprocessing composer, writes linear color there by default, as three.js materials do, and the composer converts it. For a render target your code shows without conversion, pass `colorOutput: UIColorOutput.SRGB`: the layer then writes sRGB color, and three.js materials of your own drawn on it need `patchSRGBOutput(material)`.
+- State changes on `signalUpdating`, and elements write it into the scene on `signalSynchronizing`, so a change made by any handler is drawn on the same frame.
+- An object of your own drawn with the layer catches up on `signalSynchronizing`.
+- Work that needs the renderer, such as drawing into a render target an element shows, goes to `signalPreparing`.
+- `update(deltaTime)` fires the first two signals without drawing and without a renderer.
+
+Every layer fires `signalPointerPressed`, `signalPointerMoved`, `signalPointerReleased` and `signalPointerCancelled` for each pointer event it takes, in layer coordinates and before its elements see it. Events from the page and from the pointer methods count alike. A cancel carries the last position the layer saw.
+
+A layer drawn into a render target, as by a postprocessing composer, writes linear color there by default, as three.js materials do, and the composer converts it. For a render target your code shows without conversion, pass `colorOutput: UIColorOutput.SRGB`. The layer then writes sRGB color, and three.js objects of your own drawn on it go into a [`UIObjectElement`](#threejs-objects-as-elements), which makes their materials write sRGB color too.
 
 #### Texture layers
 
@@ -136,7 +142,7 @@ panel.render(renderer, deltaTime);
 renderer.render(scene, camera);
 ```
 
-The layer takes no input by itself, so the scene decides what reaches it and what covers it. Raycast the scene and pass the hits on in layer coordinates:
+The layer takes no input by itself. On a `UILayerPlane`, [`UIScenePointerInput`](#pointer-input-in-the-scene) passes it the pointer events of the page. To let the scene decide what reaches the layer and what covers it, raycast the scene and pass the hits on in layer coordinates, with the pointer methods every layer has:
 
 ```typescript
 window.addEventListener("pointerdown", (event) => {
@@ -153,8 +159,90 @@ window.addEventListener("pointerdown", (event) => {
 - The texture is drawn again only on a frame its content changed: anything changed through elements, `sceneWrapper` and the textures of elements, video textures included. Call `invalidate()` for content laymur does not see change, such as a render target your code draws into, shown by a `UIImage`.
 - `pixelsPerUnit` sets the texture resolution and the density text is rasterized at. Seen up close or at a slant, raise it or `anisotropy`. Mipmaps are built on WebGL2, and on WebGL1 only for power-of-two texture sizes.
 - The texture holds what the layer would leave on an sRGB canvas, and on such a canvas a plane facing the camera shows it unchanged. In a scene drawn into a linear render target for postprocessing, semi-transparent edges come out slightly different from a viewport layer, since the layer blends them in sRGB.
-- Three.js materials of your own drawn on the layer, as for a Spine skeleton, need `patchSRGBOutput(material)`, or they come out darker.
-- A hidden or destroyed layer hides its material. `plane.destroy()` and `material.dispose()` free them, before or after the layer is destroyed.
+- A hidden or destroyed layer hides its material, whatever `visible` of the material is set to. `plane.destroy()` frees the plane and `material.dispose()` the program of the material, before or after the layer is destroyed.
+- Drawn into a linear render target, the material decodes the texture to linear color.
+
+#### World layers
+
+`UIWorldLayer` draws its elements straight into a scene of yours, with no texture. The layer lies in the XY plane of `object`, centered on its origin and facing +Z. It is `worldWidth` scene units wide, and the height follows the aspect of the layer.
+
+```typescript
+import { UIImage, UIScenePointerInput, UIWorldLayer } from "laymur";
+
+const panel = new UIWorldLayer({ width: 800, height: 600, worldWidth: 2 });
+panel.object.position.set(0, 1.5, -3);
+scene.add(panel.object);
+new UIImage(panel, buttonTexture);
+new UIScenePointerInput(panel, camera, renderer.domElement);
+
+// Every frame, before the scene
+panel.render(renderer, deltaTime);
+renderer.render(scene, camera);
+```
+
+It differs from a `UITextureLayer` on a `UILayerPlane` in how it meets the scene:
+
+|               | `UITextureLayer` on `UILayerPlane`                            | `UIWorldLayer`                                          |
+| ------------- | ------------------------------------------------------------- | ------------------------------------------------------- |
+| Scene objects | stand in front of or behind the whole layer                   | can stand between its elements                          |
+| Layer bounds  | clip the elements                                             | clip nothing                                            |
+| Seen up close | at the texture resolution, `pixelsPerUnit` and `anisotropy`   | images at their own resolution, text at `pixelsPerUnit` |
+| Cost          | one more pass, redrawn only on change, and the texture memory | no pass and no texture                                  |
+
+- The elements stand apart along the normal of the plane by their draw order, in a slab at most one layer unit thick. A scene object inside the slab cuts through the layer.
+- The layer is drawn as one block, after the transparent objects of the scene that are outside a `Group` or in a `Group` with a `renderOrder` below 1. It is depth-tested against the scene without writing depth. A transparent object in front of the layer that does not write depth covers it only inside a `Group` whose `renderOrder` is 2 or more.
+- A hidden layer leaves its content out of the scene draw.
+- `pixelsPerUnit` sets the density text and canvas-drawn elements are rasterized at.
+- Without `UIScenePointerInput`, pass the hits of your own raycast on with the pointer methods, in layer coordinates from `intersectRay(ray)`.
+
+#### Pointer input in the scene
+
+`UIScenePointerInput` passes the pointer events of the page to a layer shown in the scene: a `UIWorldLayer`, or a `UITextureLayer` given through its `UILayerPlane`. Each event is cast from the camera through the element the scene is drawn into, onto the infinite plane of the layer.
+
+```typescript
+const input = new UIScenePointerInput(plane, camera, renderer.domElement);
+input.camera = otherCamera;
+input.destroy();
+```
+
+- Presses outside the element are ignored. A pressed pointer is followed anywhere on the page, so a drag that leaves the layer or the element keeps its pointer.
+- Objects of the scene in front of the layer do not stop the events. To test them, raycast the scene yourself instead and pass the hits on with the pointer methods.
+- A hovering pointer that leaves the element or the plane, and a release off the plane, cancel the pointer. A window losing focus cancels all of them.
+- `destroy()` stops listening and cancels the pointers of the layer. The input stops by itself once the layer or the plane is destroyed.
+
+#### Layer opacity
+
+`opacity`, from 0 to 1, fades a layer of any kind. It scales the alpha of each element on its own, so where elements overlap the lower ones show through.
+
+```typescript
+layer.opacity = 0.5;
+
+// A texture layer faded as a whole: overlapping elements do not show through
+plane.material.opacity = 0.5;
+```
+
+- Elements with `UITransparencyMode.HASH` are drawn without blending, so they fade dithered.
+- The materials of a `UIObjectElement` follow `opacity`, opaque materials excepted. Changing it builds no program.
+- Objects of your own added through `sceneWrapper` do not follow it. Read `sceneWrapper.opacity` to fade them.
+
+#### Three.js objects as elements
+
+`UIObjectElement` lays out a three.js object of your own, such as a mesh or a Spine skeleton, as an element. A rectangle of the object, its content rectangle, is mapped onto the element box, so constraints work on the box as on any other element.
+
+```typescript
+import { UIObjectElement, UIObjectFitMode, UIWidthConstraint } from "laymur";
+
+const badge = new UIObjectElement(layer, mesh, { fitMode: UIObjectFitMode.CONTAIN });
+new UIWidthConstraint(badge, { width: 200 });
+```
+
+- The content rectangle defaults to the bounds of the object in its XY plane when the element is created, and so does the size of the element. `STRETCH` fills the box along each axis, and `CONTAIN` keeps the proportions and centers the rectangle.
+- The object is scaled in its XY plane only, and its Z stays in layer units, so a flat object is expected. A `UIWorldLayer` is at most one layer unit thick, so there the depth of the object is flattened to 1/1024. For a model with lighting and depth, draw it in a `UIScene`.
+- The object is drawn at the place of the element in the draw order, and follows its mode, micro, mask and the [layer opacity](#layer-opacity). Its meshes, lines, points and sprites are drawn one after another in the order of the scene graph, and a `renderOrder` set on them is replaced.
+- Its materials write sRGB color on a layer writing sRGB color, and are clipped by a `UIShapeMask`, materials added later included. Materials that write sRGB color already, as those of Spine skeletons do, take `materialsWriteSRGB: true`. A texture mask, a RawShaderMaterial and a GLSL3 shader throw.
+- This changes the shaders of the materials themselves. A material shared with another object fades and is masked there too, so give the object materials of its own. A material taken out of the object, and every material once the element is destroyed, is drawn as three.js draws it.
+- A layer drawn only on change draws again when the element moves or changes its mode. A change inside the object, such as an animation, needs `layer.invalidate()`.
+- The object is not disposed with the element.
 
 ### 2. Constraint System
 
@@ -239,7 +327,7 @@ dimOverlay.mask = new UIShapeMask(ctaButton, {
 });
 ```
 
-A shape mask also clips input, unless created with `clipInput: false`. Particles are not clipped. Three.js materials of your own can be clipped by a shape mask through `UIMaskMaterialPatch`.
+A shape mask also clips input, unless created with `clipInput: false`. Particles are not clipped. A shape mask on a [`UIObjectElement`](#threejs-objects-as-elements) clips the materials of its object.
 
 `UITextureMask` stretches a texture or an atlas frame over the source rectangle the way a `UIImage` of the source size would draw it, and follows the micro transform of the source, rotation and mirroring included. It reads one channel, alpha by default. `threshold` and `softness` remap the mask values. By default the values are taken as they are, and with `softness: 0` the mask cuts at the threshold.
 
@@ -259,7 +347,7 @@ lightning.signalFrameChanged.on((frameIndex) => {
 - Elements masked by frames of one texture batch together, and a frame change only updates their instance data. A mask texture of its own puts an element into a batch of its own.
 - Nothing outside the frame is read, so atlas neighbours do not leak in. Bilinear filtering still reaches half a texel past the frame edge, so mask frames need the usual atlas padding or extrusion.
 - The red, green and blue channels of an sRGB texture are decoded only where the hardware supports sRGB. A mask in those channels belongs in a texture without a color space. Alpha is never decoded.
-- Texture masks do not clip input, and `UIMaskMaterialPatch` does not take them.
+- Texture masks do not clip input, and a `UIObjectElement` does not take them.
 
 ### 5. Color Adjustment
 
@@ -401,31 +489,35 @@ live particles move with the emitter.
 
 ### 8. Debug Overlay
 
-`laymur/debug` renders visual overlays for constraints - useful during development to inspect layout relationships.
-
-`UILayerDebug` automatically tracks all constraints on a layer and creates the corresponding overlays. Individual constraint types can be toggled on/off.
+`UILayerDebug` draws the constraints of a layer as lines with their measured values, and with `showBounds` a frame around every element as it is drawn, micro included. It follows constraints added and removed later, and shows only constraints enabled in the current orientation.
 
 ```typescript
-import { UILayerDebug } from "laymur/debug";
+import { UIColor } from "laymur";
+import { UIExplodedViewDebug, UILayerDebug } from "laymur/debug";
 
 const debug = new UILayerDebug(layer, {
-  showAspect: true,
-  showWidth: true,
-  showHeight: true,
-  showHorizontalDistance: true,
-  showVerticalDistance: true,
   showHorizontalInterpolation: false,
   showVerticalInterpolation: false,
+  showBounds: true,
+  colors: { width: new UIColor("yellow") },
 });
-
-// Toggle a category at runtime
 debug.showAspect = false;
+debug.colors.bounds.set("lime");
 
-// Clean up
-debug.destroy();
+const exploded = new UIExplodedViewDebug(layer, { yaw: -0.6, pitch: 0.5, spacing: 4 });
+exploded.progress = 0.5;
 ```
 
-Overlays respect orientation - they hide automatically when their constraint's orientation is inactive.
+- Every kind of constraint is shown by default, and the frames are not. Constraints are drawn in cyan and frames in magenta unless `colors` sets a kind.
+- The whole overlay takes two draw calls. A texture layer draws again only on a frame a shown value changed.
+- `destroy()` removes the overlay, and destroying the layer does too.
+
+`UIExplodedViewDebug` shows the layer at an angle, with its elements moved apart by their draw order. With `showBounds` the frames stand at the level of their elements, so the two together show which element covers which.
+
+- `progress` runs from 0, the layer as it is, to 1, the full angle and `spacing`, and can be animated.
+- The layer takes no input while `progress` is above 0, since the elements are not where the pointers see them. Its mode stays as the application set it.
+- `destroy()` shows the layer as it is again.
+- A `UIWorldLayer` has no view of its own to turn, and `UIExplodedViewDebug` throws for it.
 
 ### 9. Compiling Ahead
 
@@ -438,6 +530,7 @@ await layer.compile(renderer);
 It covers every element of the layer, hidden ones and a hidden layer included, and the scene a `UIScene` draws into its texture. It draws nothing.
 
 - Programs depend on the state of the renderer. Call `compile()` with the render target, color space and tone mapping the layer is drawn with. A texture layer compiles for its own texture.
+- A `UIWorldLayer` compiles for the lights and fog of the scene its `object` is in, from three r158 on. Add the object to the scene first. On r157 lit materials of a `UIObjectElement` are built again on their first frame.
 - Programs are built for the current state of the elements. A mask added later, another mask function of a `UIProgress` or another transparency mode builds a program on its next frame.
 - On three r157 `compile()` builds the programs synchronously and stalls until they are built. From r158 it waits without stalling.
 - Without `KHR_parallel_shader_compile` a program still stalls its first frame until the driver finishes it.
@@ -452,7 +545,7 @@ Most commonly used exports (not exhaustive):
 
 ### Core
 
-UIViewportLayer, UITextureLayer, UILayerPlane, UITextureLayerMaterial, UIImage, UIAnimatedImage, UIText, UIGraphics, UINineSlice, UIProgress, UIShapeMask, UITextureMask, UILinearGradient, UIRadialGradient
+UIViewportLayer, UITextureLayer, UILayerPlane, UITextureLayerMaterial, UIWorldLayer, UIScenePointerInput, UIObjectElement, UIImage, UIAnimatedImage, UIText, UIGraphics, UINineSlice, UIProgress, UIShapeMask, UITextureMask, UILinearGradient, UIRadialGradient
 
 ### Constraints
 
@@ -460,7 +553,7 @@ UIAspectConstraint, UIHorizontalDistanceConstraint, UIVerticalDistanceConstraint
 
 ### Extension Points
 
-UIElement, UIArea, UIGradient, UIResizePolicy, UIViewport, UIProgressMaskFunction, UIMask, UIMaskMaterialPatch, patchSRGBOutput, UIAffineMatrix3
+UIElement, UIDrawnElement, UIFixedSizeLayer, UIArea, UIGradient, UIResizePolicy, UIViewport, UIProgressMaskFunction, UIMask, UIAffineMatrix3
 
 UIRenderingModule, UISpawnModule, UIBehaviorModule (laymur/particles)
 
@@ -470,7 +563,7 @@ UIEmitter, UISpawnRectangle, UISpawnCircle, UISpawnRandomLifetime, UISpawnRadial
 
 ### Debug (laymur/debug)
 
-UILayerDebug, UIAspectDebug, UIHeightDebug, UIWidthDebug, UIHorizontalDistanceDebug, UIVerticalDistanceDebug, UIHorizontalInterpolationDebug, UIVerticalInterpolationDebug
+UILayerDebug, UIExplodedViewDebug
 
 ## License
 

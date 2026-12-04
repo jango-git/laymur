@@ -18,8 +18,8 @@ export abstract class UIBehaviorModule<
    * @param properties Per-particle buffers of the required properties
    * @param instanceCount Number of live particles
    * @param deltaTime Frame step in seconds
-   * @param randomSalt Salt for `particleRandomStream`: random values of the module are
-   * independent of those of other modules, also of another instance of the same module
+   * @param randomSalt Salt for `particleRandomStream` that keeps the random values of the module
+   * independent of other modules, other instances of the same module included
    */
   public abstract update(
     properties: { [K in keyof T]: InstancedBufferAttribute },

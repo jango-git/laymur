@@ -2,15 +2,11 @@ import { assertValidNumber } from "./asserts.js";
 
 /** Linear expression for constraint equations */
 export class UIExpression {
-  /** Constant term */
   public constant: number;
-  /** Variable coefficients */
+  /** Coefficient per solver variable index */
   private readonly terms: Map<number, number>;
 
-  /**
-   * @param constant Constant term
-   * @param terms Variable-coefficient pairs
-   */
+  /** @param terms Pairs of solver variable index and coefficient */
   constructor(constant = 0, terms?: [number, number][]) {
     assertValidNumber(constant, "UIExpression.constructor.constant");
     this.constant = constant;
@@ -23,12 +19,7 @@ export class UIExpression {
     }
   }
 
-  /**
-   * Creates expression representing a + b.
-   * @param a First expression
-   * @param b Second expression
-   * @returns Sum of expressions
-   */
+  /** New expression a + b */
   public static plus(a: UIExpression, b: UIExpression): UIExpression {
     const result = new UIExpression(a.constant + b.constant, Array.from(a.terms.entries()));
     for (const [variableIndex, coefficient] of b.terms) {
@@ -37,12 +28,7 @@ export class UIExpression {
     return result;
   }
 
-  /**
-   * Creates expression representing a - b.
-   * @param a First expression
-   * @param b Second expression
-   * @returns Difference of expressions
-   */
+  /** New expression a - b */
   public static minus(a: UIExpression, b: UIExpression): UIExpression {
     const result = new UIExpression(a.constant - b.constant, Array.from(a.terms.entries()));
     for (const [variableIndex, coefficient] of b.terms) {
@@ -51,33 +37,18 @@ export class UIExpression {
     return result;
   }
 
-  /**
-   * Adds variable term to expression.
-   * @param variableIndex Variable descriptor
-   * @param coefficient Coefficient to add
-   * @returns This instance for chaining
-   */
+  /** Adds to the coefficient of the variable, in place */
   public plus(variableIndex: number, coefficient: number): this {
     assertValidNumber(coefficient, "UIExpression.plus.coefficient");
     this.terms.set(variableIndex, (this.terms.get(variableIndex) ?? 0) + coefficient);
     return this;
   }
 
-  /**
-   * Subtracts variable term from expression.
-   * @param variableIndex Variable descriptor
-   * @param coefficient Coefficient to subtract
-   * @returns This instance for chaining
-   */
   public minus(variableIndex: number, coefficient: number): this {
     return this.plus(variableIndex, -coefficient);
   }
 
-  /**
-   * Multiplies all terms by scalar.
-   * @param value Scalar multiplier
-   * @returns This instance for chaining
-   */
+  /** Multiplies the constant and every coefficient, in place */
   public multiply(value: number): this {
     assertValidNumber(value, "UIExpression.multiply.value");
     this.constant *= value;
@@ -87,11 +58,7 @@ export class UIExpression {
     return this;
   }
 
-  /**
-   * Divides all terms by scalar.
-   * @param value Scalar divisor
-   * @returns This instance for chaining
-   */
+  /** Divides the constant and every coefficient, in place. Throws on zero. */
   public divide(value: number): this {
     assertValidNumber(value, "UIExpression.divide.value");
     if (value === 0) {
@@ -100,20 +67,10 @@ export class UIExpression {
     return this.multiply(1 / value);
   }
 
-  /**
-   * Checks if expression contains variable term.
-   * @param variableIndex Variable descriptor
-   * @returns True if variable has term
-   */
   public hasTerm(variableIndex: number): boolean {
     return this.terms.has(variableIndex);
   }
 
-  /**
-   * Copies from another expression.
-   * @param expression Source expression
-   * @returns This instance for chaining
-   */
   public copy(expression: UIExpression): this {
     this.constant = expression.constant;
     this.terms.clear();
@@ -123,19 +80,11 @@ export class UIExpression {
     return this;
   }
 
-  /**
-   * Creates independent copy.
-   * @returns New expression with same content
-   */
   public clone(): UIExpression {
     return new UIExpression(this.constant, Array.from(this.terms.entries()));
   }
 
-  /**
-   * Prepares terms for solver.
-   * @returns Variable-coefficient pairs
-   * @internal
-   */
+  /** @internal */
   public prepareTerms(): [number, number][] {
     return Array.from(this.terms.entries());
   }

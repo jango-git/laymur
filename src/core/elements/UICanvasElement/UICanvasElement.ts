@@ -1,5 +1,3 @@
-import type { WebGLRenderer } from "three";
-
 import type { UILayer } from "../../layers/UILayer/UILayer.js";
 import type { UICanvasRenderingContext2D } from "../../miscellaneous/canvas.js";
 import {
@@ -24,6 +22,7 @@ export abstract class UICanvasElement extends UIElement {
   protected readonly surface: UICanvasSurface;
 
   private readonly colorInternal: UIColor;
+  private appliedColorVersion = 0;
   /** Raster scale the canvas holds, NaN before the first drawing */
   private rasterScale = Number.NaN;
   /** Pixel density of the layer the raster scale was calculated for */
@@ -34,11 +33,7 @@ export abstract class UICanvasElement extends UIElement {
   /** Height of the content in content units */
   protected abstract readonly contentHeight: number;
 
-  /**
-   * @param layer - Layer containing this element
-   * @param subject - Name of the subclass constructor, used in errors
-   * @param options - Configuration options
-   */
+  /** @param subject Name of the subclass constructor, used in errors */
   constructor(
     layer: UILayer,
     subject: string,
@@ -67,7 +62,6 @@ export abstract class UICanvasElement extends UIElement {
     return this.colorInternal;
   }
 
-  /** Multiplicative tint. Alpha channel controls opacity. */
   public set color(value: UIColorConfig) {
     this.colorInternal.set(value);
   }
@@ -78,7 +72,7 @@ export abstract class UICanvasElement extends UIElement {
     super.destroyInternal();
   }
 
-  protected override onSynchronize(renderer: WebGLRenderer): void {
+  protected override onSynchronize(): void {
     const layoutChanged = this.consumeLayoutChange();
     const contentChanged = this.updateContent(layoutChanged);
     const pixelDensity = this.layer.pixelDensity;
@@ -102,17 +96,17 @@ export abstract class UICanvasElement extends UIElement {
       }
     }
 
-    if (this.colorInternal.dirty) {
+    if (this.colorInternal.version !== this.appliedColorVersion) {
       this.sceneWrapper.setProperties(this.planeHandler, { color: this.colorInternal });
-      this.colorInternal.setDirtyFalse();
+      this.appliedColorVersion = this.colorInternal.version;
     }
 
-    super.onSynchronize(renderer);
+    super.onSynchronize();
   }
 
   /**
    * Brings the content up to date before a frame.
-   * @param layoutChanged - Whether the solver changed the layout since the last frame
+   * @param layoutChanged Whether the solver changed the layout since the last frame
    * @returns True when the content changed and has to be drawn again
    */
   protected abstract updateContent(layoutChanged: boolean): boolean;
@@ -120,7 +114,6 @@ export abstract class UICanvasElement extends UIElement {
   /**
    * Draws the content on the cleared canvas. The context transform maps content units onto the
    * canvas.
-   * @param context - Canvas context
    */
   protected abstract drawContent(context: UICanvasRenderingContext2D): void;
 }

@@ -9,19 +9,13 @@ import { assertValidDistanceConstraintOptions } from "./UIDistanceConstraint.Int
 
 /** Maintains distance between elements along one axis with configurable anchors */
 export abstract class UIDistanceConstraint extends UISingleParameterConstraint {
-  /** Solver constraint descriptor */
   protected override readonly constraint: number;
 
   private anchorAInternal: number;
   private anchorBInternal: number;
   private distanceInternal: number;
 
-  /**
-   * @param a First element
-   * @param b Second element
-   * @param options Distance configuration
-   * @param vertical True to measure along the vertical axis
-   */
+  /** @param vertical True to measure along the vertical axis */
   constructor(
     public readonly a: UIPointElement | UIPlaneElement,
     public readonly b: UIPointElement | UIPlaneElement,
@@ -46,7 +40,7 @@ export abstract class UIDistanceConstraint extends UISingleParameterConstraint {
     );
   }
 
-  /** Current distance in world units */
+  /** Distance from the anchor on A to the anchor on B (B - A) in world units */
   public get distance(): number {
     return this.distanceInternal;
   }
@@ -61,7 +55,6 @@ export abstract class UIDistanceConstraint extends UISingleParameterConstraint {
     return this.anchorBInternal;
   }
 
-  /** Updates distance */
   public set distance(value: number) {
     assertNotDestroyed(this, "constraint", "UIDistanceConstraint.distance");
     assertValidNumber(value, "UIDistanceConstraint.distance");
@@ -71,7 +64,6 @@ export abstract class UIDistanceConstraint extends UISingleParameterConstraint {
     }
   }
 
-  /** Updates anchor on element A */
   public set anchorA(value: number) {
     assertNotDestroyed(this, "constraint", "UIDistanceConstraint.anchorA");
     assertValidNumber(value, "UIDistanceConstraint.anchorA");
@@ -81,7 +73,6 @@ export abstract class UIDistanceConstraint extends UISingleParameterConstraint {
     }
   }
 
-  /** Updates anchor on element B */
   public set anchorB(value: number) {
     assertNotDestroyed(this, "constraint", "UIDistanceConstraint.anchorB");
     assertValidNumber(value, "UIDistanceConstraint.anchorB");
@@ -91,7 +82,7 @@ export abstract class UIDistanceConstraint extends UISingleParameterConstraint {
     }
   }
 
-  /** Builds constraint expression for distance between anchored positions */
+  /** Anchor position on B minus anchor position on A */
   private buildLHS(): UIExpression {
     return UIExpression.minus(
       buildAnchorExpression(this.b, this.anchorBInternal, this.vertical),

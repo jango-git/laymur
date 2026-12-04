@@ -11,12 +11,7 @@ export abstract class UIProportionConstraint extends UISingleParameterConstraint
   protected override readonly constraint: number;
   private proportionInternal: number;
 
-  /**
-   * @param a First element
-   * @param b Second element
-   * @param options Proportion configuration
-   * @param vertical True to relate heights, false to relate widths
-   */
+  /** @param vertical True to relate heights, false to relate widths */
   constructor(
     public readonly a: UIPlaneElement,
     public readonly b: UIPlaneElement,
@@ -38,12 +33,10 @@ export abstract class UIProportionConstraint extends UISingleParameterConstraint
     );
   }
 
-  /** Current proportion multiplier */
   public get proportion(): number {
     return this.proportionInternal;
   }
 
-  /** Updates proportion multiplier */
   public set proportion(value: number) {
     assertNotDestroyed(this, "constraint", "UIProportionConstraint.proportion");
     assertValidPositiveNumber(value, "UIProportionConstraint.proportion");
@@ -53,7 +46,7 @@ export abstract class UIProportionConstraint extends UISingleParameterConstraint
     }
   }
 
-  /** Builds constraint expression for proportional relationship */
+  /** Size of A * proportion - size of B */
   private buildRHS(): UIExpression {
     const aSize = this.vertical ? this.a.hVariable : this.a.wVariable;
     const bSize = this.vertical ? this.b.hVariable : this.b.wVariable;

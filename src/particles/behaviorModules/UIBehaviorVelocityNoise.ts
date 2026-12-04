@@ -20,11 +20,12 @@ import {
 import { UIBehaviorModule } from "./UIBehaviorModule.js";
 
 /**
- * Applies noise-based acceleration to particles: a still flow field that particles drift through.
+ * Accelerates particles by a noise field over their position, a still flow field that particles
+ * drift through.
  *
  * The noise is sampled at the particle position times scale, so 1 / scale is the size of a noise
  * detail in layer units. A detail much smaller than the distance a particle moves in a frame
- * turns the drift into jitter.
+ * turns the drift into jitter. Scale and strength are picked per particle from their ranges.
  */
 export class UIBehaviorVelocityNoise extends UIBehaviorModule<{ builtin: "Matrix4" }> {
   public readonly requiredProperties = { builtin: "Matrix4" } as const;
@@ -32,8 +33,8 @@ export class UIBehaviorVelocityNoise extends UIBehaviorModule<{ builtin: "Matrix
   private strengthInternal: UIRange;
 
   /**
-   * @param scale - Noise frequency range in 1 / layer units. Accepts number, tuple, or range object
-   * @param strength - Force multiplier range. Accepts number, tuple, or range object
+   * @param scale - Noise frequency in 1 / layer units
+   * @param strength - Peak acceleration per axis in units/second^2
    */
   constructor(scale: UIRangeConfig = 0.005, strength: UIRangeConfig = 500) {
     super();
@@ -58,24 +59,24 @@ export class UIBehaviorVelocityNoise extends UIBehaviorModule<{ builtin: "Matrix
     );
   }
 
-  /** Noise frequency range */
+  /** Range of the noise frequency in 1 / layer units */
   public get scale(): UIRange {
     return this.scaleInternal;
   }
 
-  /** Force multiplier range */
+  /** Range of the peak acceleration per axis in units/second^2 */
   public get strength(): UIRange {
     return this.strengthInternal;
   }
 
-  /** Noise frequency range */
+  /** Range of the noise frequency in 1 / layer units */
   public set scale(value: UIRangeConfig) {
     this.scaleInternal = resolveUIRangeConfig(value);
     assertValidPositiveNumber(this.scaleInternal.min, `UIBehaviorVelocityNoise.scale.min`);
     assertValidPositiveNumber(this.scaleInternal.max, `UIBehaviorVelocityNoise.scale.max`);
   }
 
-  /** Force multiplier range */
+  /** Range of the peak acceleration per axis in units/second^2 */
   public set strength(value: UIRangeConfig) {
     this.strengthInternal = resolveUIRangeConfig(value);
     assertValidNonNegativeNumber(this.strengthInternal.min, `UIBehaviorVelocityNoise.strength.min`);

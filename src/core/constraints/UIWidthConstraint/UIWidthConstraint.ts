@@ -7,15 +7,12 @@ import type { UIWidthConstraintOptions } from "./UIWidthConstraint.Internal.js";
 
 /** Fixes element width to constant value */
 export class UIWidthConstraint extends UISingleParameterConstraint {
-  /** Solver constraint descriptor */
   protected override readonly constraint: number;
 
-  /** Current width value */
   private widthInternal: number;
 
   /**
-   * @param element Element to constrain
-   * @param options Width configuration. Defaults to element's current width.
+   * @param options Width configuration. Without a width, the current width of the element.
    */
   constructor(
     public readonly element: UIPlaneElement & UILayerElement,
@@ -43,7 +40,6 @@ export class UIWidthConstraint extends UISingleParameterConstraint {
     return this.widthInternal;
   }
 
-  /** Updates width */
   public set width(value: number) {
     assertNotDestroyed(this, "constraint", "UIWidthConstraint.width");
     assertValidPositiveNumber(value, "UIWidthConstraint.width");

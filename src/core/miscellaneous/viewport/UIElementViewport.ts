@@ -1,7 +1,7 @@
 import { UIViewport } from "./UIViewport.js";
 
 /**
- * An element of the page, usually the canvas of the renderer: for a canvas that does not fill
+ * An element of the page, usually the canvas of the renderer. For a canvas that does not fill
  * the window, such as an editor preview or a canvas with page margins. The size follows the
  * element's box as laid out, including CSS transforms.
  */
@@ -26,7 +26,6 @@ export class UIElementViewport extends UIViewport {
     this.observer.observe(element);
   }
 
-  /** Element the viewport follows */
   public get element(): Element {
     return this.elementInternal;
   }
@@ -40,7 +39,7 @@ export class UIElementViewport extends UIViewport {
   }
 
   /**
-   * The box is read on every call: the element may move without resizing, as on scroll, or
+   * The box is read on every call, since the element may move without resizing, as on scroll, or
    * change size through a CSS transform, which the resize observer does not report
    */
   public toLocal<T extends { x: number; y: number }>(

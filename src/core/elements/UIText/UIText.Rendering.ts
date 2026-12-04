@@ -23,7 +23,6 @@ let silhouetteContext: UICanvasRenderingContext2D | undefined;
 
 /** Chunk with the place it is drawn at */
 interface UIPlacedChunk {
-  /** Measured chunk */
   chunk: UITextChunk;
   /** Left edge of the advance, in pixels */
   x: number;
@@ -33,12 +32,7 @@ interface UIPlacedChunk {
   paintBox: UIPaintBox;
 }
 
-/**
- * Resolves logical alignment into a physical one.
- * @param align Alignment to resolve
- * @param isRTL Whether the paragraph reads right to left
- * @returns Physical alignment
- */
+/** Resolves logical alignment into a physical one */
 function resolveAlign(align: UITextAlign, isRTL: boolean): "left" | "center" | "right" {
   if (align === "start") {
     return isRTL ? "right" : "left";
@@ -54,10 +48,6 @@ function resolveAlign(align: UITextAlign, isRTL: boolean): "left" | "center" | "
 /**
  * Places the visible chunks of the lines. Chunks are laid out left to right after visual
  * reordering, so x stays the left edge.
- * @param lines Text lines
- * @param isRTL Whether the paragraph reads right to left
- * @param paddingTop Top padding in pixels
- * @param paddingLeft Left padding in pixels
  * @returns Chunks with visible glyphs and their places
  */
 function placeChunks(
@@ -121,7 +111,6 @@ function placeChunks(
 
 /**
  * Total width of the outlines of a chunk up to a depth, inclusive.
- * @param chunk Measured chunk
  * @param depth Index of the outermost outline counted
  * @returns Width outside the glyphs in pixels
  */
@@ -136,7 +125,6 @@ function outlineWidth(chunk: UITextChunk, depth: number): number {
 /**
  * Gives the shared silhouette canvas, cleared and sized like the target, with its transform.
  * @param target Canvas context the shadows are drawn on
- * @returns Silhouette canvas context
  * @throws If the browser gives no 2D context
  */
 function prepareSilhouette(target: UICanvasRenderingContext2D): UICanvasRenderingContext2D {
@@ -160,11 +148,7 @@ function prepareSilhouette(target: UICanvasRenderingContext2D): UICanvasRenderin
   return silhouetteContext;
 }
 
-/**
- * Draws the outlined glyphs of chunks in one color, as one shape.
- * @param context Silhouette canvas context
- * @param chunks Placed chunks
- */
+/** Draws the outlined glyphs of chunks in one color, as one shape */
 function drawSilhouette(context: UICanvasRenderingContext2D, chunks: UIPlacedChunk[]): void {
   for (const { chunk, x, y } of chunks) {
     applyFontStyle(context, chunk.style);
@@ -185,8 +169,6 @@ function drawSilhouette(context: UICanvasRenderingContext2D, chunks: UIPlacedChu
  * only the shadow lands. Shadow offsets and blur ignore the canvas transform and are scaled by
  * hand. The shared silhouette canvas is shrunk afterwards, since a canvas keeps its memory while
  * it is large.
- * @param context Canvas context
- * @param placed Placed chunks
  */
 function drawShadows(context: UICanvasRenderingContext2D, placed: UIPlacedChunk[]): void {
   let depthCount = 0;
@@ -241,8 +223,6 @@ function drawShadows(context: UICanvasRenderingContext2D, placed: UIPlacedChunk[
  * Draws the outlines, the outermost of every chunk first, so an inner outline of one chunk is
  * never covered by an outer outline of its neighbour. A stroke is centered on its path, so it is
  * twice as wide as the outlines it reaches across.
- * @param context Canvas context
- * @param placed Placed chunks
  */
 function drawStrokes(context: UICanvasRenderingContext2D, placed: UIPlacedChunk[]): void {
   let depthCount = 0;
@@ -270,11 +250,6 @@ function drawStrokes(context: UICanvasRenderingContext2D, placed: UIPlacedChunk[
   }
 }
 
-/**
- * Draws the glyphs.
- * @param context Canvas context
- * @param placed Placed chunks
- */
 function drawFills(context: UICanvasRenderingContext2D, placed: UIPlacedChunk[]): void {
   for (const { chunk, x, y, paintBox } of placed) {
     applyFontStyle(context, chunk.style);
@@ -287,11 +262,6 @@ function drawFills(context: UICanvasRenderingContext2D, placed: UIPlacedChunk[])
  * Draws text lines on a cleared canvas whose transform maps text pixels onto it. Shadows of all
  * chunks go first, then outlines from the outermost, then the glyphs, so the layers of one span
  * never cover those of another.
- * @param context Canvas context
- * @param lines Text lines to render
- * @param isRTL Whether the paragraph reads right to left
- * @param paddingTop Top padding in pixels
- * @param paddingLeft Left padding in pixels
  */
 export function renderTextLines(
   context: UICanvasRenderingContext2D,

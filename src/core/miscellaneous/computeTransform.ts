@@ -11,8 +11,8 @@ const Z_AXIS = new Vector3(0, 0, 1);
 const TEMP_TRIM: UITextureTrim = { left: 0, right: 0, top: 0, bottom: 0 };
 
 /**
- * Computes element transform matrix.
- * @returns Transform matrix (reused, do not store reference)
+ * Matrix of an element with its micro transform applied. Returns a shared matrix, valid until
+ * the next call.
  */
 export function computeTransformMatrix(
   x: number,
@@ -61,14 +61,10 @@ export function computeTransformMatrix(
 }
 
 /**
- * Computes transform matrix for trimmed sprite.
+ * Matrix of a trimmed sprite with its micro transform applied. Returns a shared matrix, valid
+ * until the next call.
  * @param width Source width including trimmed areas
  * @param height Source height including trimmed areas
- * @param trimLeft Pixels trimmed from left
- * @param trimRight Pixels trimmed from right
- * @param trimTop Pixels trimmed from top
- * @param trimBottom Pixels trimmed from bottom
- * @returns Transform matrix (reused, do not store reference)
  */
 export function computeTrimmedTransformMatrix(
   x: number,
@@ -130,7 +126,7 @@ export function computeTrimmedTransformMatrix(
 }
 
 /**
- * Trim of a sprite drawn at a size other than its source size: the trim stretches with it.
+ * Trim of a sprite drawn at a size other than its source size. The trim stretches with it.
  * Returns a shared object, valid until the next call.
  * @param trim Trim in source units
  * @param width Drawn width

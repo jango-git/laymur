@@ -10,11 +10,7 @@ import {
 } from "../miscellaneous/miscellaneous.js";
 import { UIBehaviorModule } from "./UIBehaviorModule.js";
 
-/**
- * Applies constant acceleration to all particles.
- *
- * Adds the direction vector to particle velocity each frame.
- */
+/** Accelerates all particles by a constant vector */
 export class UIBehaviorDirectionalGravity extends UIBehaviorModule<{ builtin: "Matrix4" }> {
   public readonly requiredProperties = { builtin: "Matrix4" } as const;
   private directionInternal: Vector2Like;

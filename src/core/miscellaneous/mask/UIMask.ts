@@ -28,21 +28,18 @@ function isElementSource(source: UIDummy | UILayer): source is UIDummy {
 /**
  * Base of the masks that follow the rectangle of a source element or layer.
  *
- * Elements are masked by assigning the mask to their `mask` property; one mask can serve any
+ * Elements are masked by assigning the mask to their `mask` property. One mask can serve any
  * number of elements of the same layer. The mask is computed in the shader, so masked elements
  * keep batching together and no stencil buffer is needed.
  *
- * Lifetime follows the rules of constraints: destroying the source destroys the mask, and a
+ * Lifetime follows the rules of constraints. Destroying the source destroys the mask, and a
  * destroyed mask is taken off every element it masked.
  */
 export abstract class UIMask {
-  /** Layer of the source; only elements of this layer can use the mask */
+  /** Layer of the source. Only elements of this layer can use the mask. */
   public readonly layer: UILayer;
 
-  /**
-   * How the mask is evaluated on a plane.
-   * @internal
-   */
+  /** @internal */
   public readonly program: UIMaskProgram;
 
   private invertedInternal: boolean;
@@ -57,8 +54,6 @@ export abstract class UIMask {
 
   /**
    * @param source - Element or layer whose rectangle the mask follows
-   * @param program - How the mask is evaluated on a plane
-   * @param options - Configuration options
    * @throws If the source is destroyed
    */
   protected constructor(
@@ -155,8 +150,8 @@ export abstract class UIMask {
 
   /**
    * Brings the packed data and the sampled texture up to date with the source, bumping the
-   * version on a change. Cheap enough to be done by every masked element every frame, so it is
-   * never a frame late.
+   * version on a change. Every masked element calls it each frame, so the mask is never a frame
+   * late.
    * @internal
    */
   public resolve(): void {

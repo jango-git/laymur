@@ -26,7 +26,7 @@ export enum UICircleDistribution {
 /**
  * Spawns particles within a circle, a ring or a sector of them.
  *
- * Positions are uniform by area between the inner and the outer radius; equal radii give a
+ * Positions are uniform by area between the inner and the outer radius, and equal radii give a
  * circle line. Angles are in radians, counter-clockwise from the right.
  */
 export class UISpawnCircle extends UISpawnModule<{ builtin: "Matrix4" }> {
@@ -36,8 +36,8 @@ export class UISpawnCircle extends UISpawnModule<{ builtin: "Matrix4" }> {
   private arcInternal: UIRange;
 
   /**
-   * @param radius - Inner and outer radius. Accepts number, tuple, or range object
-   * @param arc - Angle range in radians. Accepts number, tuple, or range object
+   * @param radius - Inner and outer radius
+   * @param arc - Angle range in radians
    * @param distribution - Random or even placement along the arc
    */
   constructor(
@@ -93,12 +93,12 @@ export class UISpawnCircle extends UISpawnModule<{ builtin: "Matrix4" }> {
 
     for (let i = instanceBegin; i < instanceEnd; i++) {
       const itemOffset = i * itemSize;
-      // Cell centers: a full circle gets equal gaps, also between the last and the first.
+      /* Cell centers, so a full circle has equal gaps, the last-to-first one included */
       const angleT = even
         ? (i - instanceBegin + 0.5) / count
         : particleRandom(array, itemOffset, angleStream);
       const angle = MathUtils.lerp(arcMin, arcMax, angleT);
-      // Area grows with r^2, so r^2 is uniform for a uniform density.
+      /* r = sqrt(lerp(inner^2, outer^2, u)) is uniform by area */
       const radius = Math.sqrt(
         MathUtils.lerp(innerSquared, outerSquared, particleRandom(array, itemOffset, radiusStream)),
       );

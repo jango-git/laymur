@@ -2,7 +2,10 @@ import type { Color } from "three";
 
 import type { UIColor } from "./UIColor.js";
 
-/** Color configuration as Three.js Color, hex number, hex string, or UIColor */
+/**
+ * A three.js Color, a hex number such as 0xff0000, a string or a UIColor. `UIColor` takes a
+ * color name, "#ffffff" or "#ffffffff" as a string.
+ */
 export type UIColorConfig = Color | number | string | UIColor;
 
 /** Predefined color names */

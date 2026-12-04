@@ -19,9 +19,11 @@ import {
 import { UIBehaviorModule } from "./UIBehaviorModule.js";
 
 /**
- * Applies gravity attraction toward a point.
+ * Accelerates particles toward a point by strength / distance^exponent. Particles closer than the
+ * threshold are unaffected.
  *
- * Force follows inverse power law: strength / distance^exponent. Particles closer than threshold are unaffected.
+ * Strength, exponent and threshold are picked per particle from their ranges. The center is in
+ * the particle space of the emitter.
  */
 export class UIBehaviorPointGravity extends UIBehaviorModule<{ builtin: "Matrix4" }> {
   public readonly requiredProperties = { builtin: "Matrix4" } as const;
@@ -31,10 +33,9 @@ export class UIBehaviorPointGravity extends UIBehaviorModule<{ builtin: "Matrix4
   private thresholdInternal: UIRange;
 
   /**
-   * @param center - Gravity center position
-   * @param strength - Force multiplier range. Accepts number, tuple, or range object
-   * @param exponent - Distance power exponent range. Accepts number, tuple, or range object
-   * @param threshold - Minimum distance range. Accepts number, tuple, or range object
+   * @param strength - Acceleration at distance 1, in units/second^2
+   * @param exponent - Power of the distance the acceleration falls off with
+   * @param threshold - Distance below which a particle is not attracted
    */
   constructor(
     center: UIVector2Config,
@@ -66,48 +67,48 @@ export class UIBehaviorPointGravity extends UIBehaviorModule<{ builtin: "Matrix4
     );
   }
 
-  /** Gravity center position */
+  /** Point the particles are attracted to */
   public get center(): Vector2Like {
     return this.centerInternal;
   }
 
-  /** Force multiplier range */
+  /** Range of the acceleration at distance 1, in units/second^2 */
   public get strength(): UIRange {
     return this.strengthInternal;
   }
 
-  /** Distance power exponent range */
+  /** Range of the power of the distance the acceleration falls off with */
   public get exponent(): UIRange {
     return this.exponentInternal;
   }
 
-  /** Minimum distance range */
+  /** Range of the distance below which a particle is not attracted */
   public get threshold(): UIRange {
     return this.thresholdInternal;
   }
 
-  /** Gravity center position */
+  /** Point the particles are attracted to */
   public set center(value: UIVector2Config) {
     this.centerInternal = resolveUIVector2Config(value);
     assertValidNumber(this.centerInternal.x, "UIBehaviorPointGravity.center.x");
     assertValidNumber(this.centerInternal.y, "UIBehaviorPointGravity.center.y");
   }
 
-  /** Force multiplier range */
+  /** Range of the acceleration at distance 1, in units/second^2 */
   public set strength(value: UIRangeConfig) {
     this.strengthInternal = resolveUIRangeConfig(value);
     assertValidNumber(this.strengthInternal.min, "UIBehaviorPointGravity.strength.min");
     assertValidNumber(this.strengthInternal.max, "UIBehaviorPointGravity.strength.max");
   }
 
-  /** Distance power exponent range */
+  /** Range of the power of the distance the acceleration falls off with */
   public set exponent(value: UIRangeConfig) {
     this.exponentInternal = resolveUIRangeConfig(value);
     assertValidNumber(this.exponentInternal.min, "UIBehaviorPointGravity.exponent.min");
     assertValidNumber(this.exponentInternal.max, "UIBehaviorPointGravity.exponent.max");
   }
 
-  /** Minimum distance range */
+  /** Range of the distance below which a particle is not attracted */
   public set threshold(value: UIRangeConfig) {
     this.thresholdInternal = resolveUIRangeConfig(value);
     assertValidPositiveNumber(this.thresholdInternal.min, "UIBehaviorPointGravity.threshold.min");

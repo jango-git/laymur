@@ -19,5 +19,5 @@ export interface PlaneState {
   hsl: HSLAdjustment;
   /** Mask with its own copy of the data, null for an unmasked plane */
   mask: (PlaneMask & { data: Float32Array }) | null;
-  zIndex: number;
+  depth: number;
 }

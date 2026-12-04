@@ -9,7 +9,6 @@ export enum UITextureMaskChannel {
   ALPHA = 3,
 }
 
-/** Configuration options for UITextureMask */
 export interface UITextureMaskOptions extends UIMaskOptions {
   /** Texture channel holding the mask */
   channel: UITextureMaskChannel;

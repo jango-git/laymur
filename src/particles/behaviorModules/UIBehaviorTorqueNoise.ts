@@ -18,10 +18,11 @@ import {
 import { UIBehaviorModule } from "./UIBehaviorModule.js";
 
 /**
- * Applies noise-based angular acceleration to particles.
+ * Accelerates the rotation of particles by a noise field over their position.
  *
  * The noise is sampled at the particle position times scale, so 1 / scale is the size of a noise
- * detail in layer units; around 0.005 gives a smooth change over a few hundred units.
+ * detail in layer units. Around 0.005 gives a smooth change over a few hundred units. Scale and
+ * strength are picked per particle from their ranges.
  */
 export class UIBehaviorTorqueNoise extends UIBehaviorModule<{ builtin: "Matrix4" }> {
   public readonly requiredProperties = { builtin: "Matrix4" } as const;
@@ -29,8 +30,8 @@ export class UIBehaviorTorqueNoise extends UIBehaviorModule<{ builtin: "Matrix4"
   private strengthInternal: UIRange;
 
   /**
-   * @param scale - Noise frequency range. Accepts number, tuple, or range object
-   * @param strength - Force multiplier range. Accepts number, tuple, or range object
+   * @param scale - Noise frequency in 1 / layer units
+   * @param strength - Peak angular acceleration in radians/second^2
    */
   constructor(scale: UIRangeConfig, strength: UIRangeConfig) {
     super();
@@ -55,24 +56,24 @@ export class UIBehaviorTorqueNoise extends UIBehaviorModule<{ builtin: "Matrix4"
     );
   }
 
-  /** Noise frequency range */
+  /** Range of the noise frequency in 1 / layer units */
   public get scale(): UIRange {
     return this.scaleInternal;
   }
 
-  /** Force multiplier range */
+  /** Range of the peak angular acceleration in radians/second^2 */
   public get strength(): UIRange {
     return this.strengthInternal;
   }
 
-  /** Noise frequency range */
+  /** Range of the noise frequency in 1 / layer units */
   public set scale(value: UIRangeConfig) {
     this.scaleInternal = resolveUIRangeConfig(value);
     assertValidPositiveNumber(this.scaleInternal.min, `UIBehaviorTorqueNoise.scale.min`);
     assertValidPositiveNumber(this.scaleInternal.max, `UIBehaviorTorqueNoise.scale.max`);
   }
 
-  /** Force multiplier range */
+  /** Range of the peak angular acceleration in radians/second^2 */
   public set strength(value: UIRangeConfig) {
     this.strengthInternal = resolveUIRangeConfig(value);
     assertValidNonNegativeNumber(this.strengthInternal.min, `UIBehaviorTorqueNoise.strength.min`);

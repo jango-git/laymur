@@ -29,7 +29,7 @@ export class UISpawnRadialVelocity extends UISpawnModule<{ builtin: "Matrix4" }>
   private centerInternal: Vector2Like;
 
   /**
-   * @param magnitude - Speed range in units/second. Accepts number, tuple, or range object
+   * @param magnitude - Speed range in units/second
    * @param center - Center relative to the emitter
    */
   constructor(magnitude: UIRangeConfig = { min: 50, max: 100 }, center: UIVector2Config = 0) {

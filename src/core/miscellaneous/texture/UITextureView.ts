@@ -16,7 +16,9 @@ import {
   TEXTURE_DEFAULT_TEXTURE,
 } from "./UITextureView.Internal.js";
 
-/** Wrapper for Three.js texture with atlas and trim support. Does not own the underlying texture; user must dispose it. */
+/**
+ * Texture or atlas sprite with its trim. Does not own the texture, the caller disposes of it.
+ */
 export class UITextureView {
   private textureInternal: Texture = TEXTURE_DEFAULT_TEXTURE;
 
@@ -36,13 +38,12 @@ export class UITextureView {
   private trimTop = 0;
   private trimBottom = 0;
 
-  private textureDirtyInternal = false;
-  private uvTransformDirtyInternal = false;
-  private trimDirtyInternal = false;
+  private textureVersionInternal = 0;
+  private uvTransformVersionInternal = 0;
+  private trimVersionInternal = 0;
 
   private readonly signalDimensionsChangedInternal = new Ferrsign3<number, number, UITextureView>();
 
-  /** @param config Texture or atlas configuration */
   constructor(config?: UITextureConfig) {
     if (config !== undefined) {
       this.set(config);
@@ -72,22 +73,20 @@ export class UITextureView {
     return this.frameHeight / this.scaleInternal;
   }
 
-  /** Underlying Three.js texture */
   public get texture(): Texture {
     return this.textureInternal;
   }
 
-  /** Whether sprite is rotated in atlas */
   public get rotated(): boolean {
     return this.rotatedInternal;
   }
 
-  /** Scale factor for resolution independence */
+  /** Source pixels per world unit */
   public get scale(): number {
     return this.scaleInternal;
   }
 
-  /** Transparent padding around visible content */
+  /** Transparent padding around the visible content, in world units */
   public get trim(): Readonly<UITextureTrim> {
     const scale = this.scaleInternal;
     return {
@@ -98,43 +97,26 @@ export class UITextureView {
     };
   }
 
-  public get textureDirty(): boolean {
-    return this.textureDirtyInternal;
+  /** Grows with every change of {@link texture}, to compare with a value seen before */
+  public get textureVersion(): number {
+    return this.textureVersionInternal;
   }
 
-  /** Whether UV transform inputs changed since last check */
-  public get uvTransformDirty(): boolean {
-    return this.uvTransformDirtyInternal;
+  /** Grows with every change of the result of {@link calculateUVTransform} */
+  public get uvTransformVersion(): number {
+    return this.uvTransformVersionInternal;
   }
 
-  /** Whether trim values changed since last check */
-  public get trimDirty(): boolean {
-    return this.trimDirtyInternal;
+  /** Grows with every change of {@link trim} */
+  public get trimVersion(): number {
+    return this.trimVersionInternal;
   }
 
   public get signalDimensionsChanged(): FerrsignView3<number, number, UITextureView> {
     return this.signalDimensionsChangedInternal;
   }
 
-  public setTextureDirtyFalse(): void {
-    this.textureDirtyInternal = false;
-  }
-
-  /** Marks UV transform as clean. @internal */
-  public setUVTransformDirtyFalse(): void {
-    this.uvTransformDirtyInternal = false;
-  }
-
-  /** Marks trim as clean. @internal */
-  public setTrimDirtyFalse(): void {
-    this.trimDirtyInternal = false;
-  }
-
-  /**
-   * Calculates UV transform matrix for shader sampling.
-   * @param result Matrix to store result in
-   * @returns UV transform matrix
-   */
+  /** Transform from the unit square of the sprite to the UV of the atlas, written to `result` */
   public calculateUVTransform(result: Matrix3 = new UIAffineMatrix3()): Matrix3 {
     const { w: atlasWidth, h: atlasHeight } = getTextureImageSize(this.textureInternal);
 
@@ -160,19 +142,12 @@ export class UITextureView {
     return result;
   }
 
-  /**
-   * Gets original dimensions before trimming.
-   * @param result Vector to store result in
-   * @returns Width and height in world units
-   */
+  /** Width and height before trimming, in world units */
   public getResolution(result = new Vector2()): Vector2 {
     return result.set(this.width, this.height);
   }
 
-  /**
-   * Replaces texture with new configuration.
-   * @param config Texture or atlas configuration
-   */
+  /** Emits `signalDimensionsChanged` when the width or height changes */
   public set(config: UITextureConfig): void {
     const lastWidth = this.width;
     const lastHeight = this.height;
@@ -196,7 +171,7 @@ export class UITextureView {
 
     if (this.texture !== texture) {
       this.textureInternal = texture;
-      this.textureDirtyInternal = true;
+      this.textureVersionInternal++;
     }
 
     if (
@@ -213,7 +188,7 @@ export class UITextureView {
       this.frameHeight = height;
       this.rotatedInternal = false;
       this.scaleInternal = 1;
-      this.uvTransformDirtyInternal = true;
+      this.uvTransformVersionInternal++;
     }
 
     if (
@@ -226,7 +201,7 @@ export class UITextureView {
       this.trimRight = 0;
       this.trimTop = 0;
       this.trimBottom = 0;
-      this.trimDirtyInternal = true;
+      this.trimVersionInternal++;
     }
   }
 
@@ -269,9 +244,9 @@ export class UITextureView {
 
     if (this.texture !== config.texture) {
       this.textureInternal = config.texture;
-      this.textureDirtyInternal = true;
-      // The UV transform divides by the atlas size, so a new atlas can change it under the same frame.
-      this.uvTransformDirtyInternal = true;
+      this.textureVersionInternal++;
+      /* The UV transform divides by the atlas size, so a new atlas changes it under the same frame */
+      this.uvTransformVersionInternal++;
     }
 
     const scale = config.scale ?? 1;
@@ -291,7 +266,7 @@ export class UITextureView {
       this.frameHeight = config.frame.h;
       this.scaleInternal = scale;
       this.rotatedInternal = rotated;
-      this.uvTransformDirtyInternal = true;
+      this.uvTransformVersionInternal++;
     }
 
     const spriteSource = config.spriteSourceSize;
@@ -310,7 +285,7 @@ export class UITextureView {
       this.trimRight = trimRight;
       this.trimTop = trimTop;
       this.trimBottom = trimBottom;
-      this.trimDirtyInternal = true;
+      this.trimVersionInternal++;
     }
   }
 }

@@ -2,17 +2,15 @@ import type { UILayer } from "../layers/UILayer/UILayer.js";
 import { assertNotDestroyed } from "../miscellaneous/asserts.js";
 import type { UISolverWrapperView } from "../wrappers/UISolverWrapper/UISolverWrapper.Internal.js";
 
-/** Base class for layout constraints */
 export abstract class UIConstraint {
-  /** Optional constraint name */
+  /** Name used in solver conflict warnings. Empty by default. */
   public name: string;
 
-  /** Constraint solver wrapper */
   protected readonly solverWrapper: UISolverWrapperView;
 
   private destroyedInternal = false;
 
-  /** @param layer Layer containing this constraint */
+  /** @param layer Layer the constraint is added to */
   constructor(
     public readonly layer: UILayer,
     name?: string,
@@ -40,7 +38,7 @@ export abstract class UIConstraint {
     this.layer.removeConstraint(this);
   }
 
-  /** Frees what the subclass holds; called once, before the constraint leaves its layer */
+  /** Frees what the subclass holds. Called once, before the constraint leaves its layer. */
   protected destroyInternal(): void {}
 
   /**
@@ -51,10 +49,6 @@ export abstract class UIConstraint {
     assertNotDestroyed(this, "constraint", subject);
   }
 
-  /**
-   * Checks whether the constraint refers to a solver variable.
-   * @param index Solver variable index
-   * @returns True if the variable is used by the constraint
-   */
+  /** Whether the constraint refers to the solver variable with the given index */
   public abstract isUsingVariable(index: number): boolean;
 }

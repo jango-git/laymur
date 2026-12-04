@@ -21,7 +21,6 @@ import {
 
 /** Scalable textured image preserving border regions */
 export class UINineSlice extends UIElement {
-  /** Texture displayed by this element */
   public readonly texture: UITextureView;
 
   private readonly colorInternal: UIColor;
@@ -31,6 +30,12 @@ export class UINineSlice extends UIElement {
   private regionModeDirty = true;
 
   private readonly textureTransform: Matrix3;
+  private appliedColorVersion = 0;
+  private appliedTextureVersion = 0;
+  private appliedUVTransformVersion = 0;
+  private appliedTrimVersion = 0;
+  private appliedSliceBordersVersion = 0;
+  private appliedSliceRegionsVersion = 0;
   private readonly sliceBordersVector = new Vector4();
   private readonly sliceRegionsVector = new Vector4();
 
@@ -39,21 +44,13 @@ export class UINineSlice extends UIElement {
 
   private textureDimensionsDirty = true;
 
-  /**
-   * Creates a new UINineSlice instance.
-   *
-   * Defaults size to texture dimensions if width and height not provided.
-   *
-   * @param layer - Layer containing this element
-   * @param texture - Texture to display
-   * @param options - Configuration options
-   */
+  /** Width and height default to the size of the texture */
   constructor(layer: UILayer, texture: UITextureConfig, options: Partial<UINineSliceOptions> = {}) {
     const color = new UIColor(options.color);
     const textureView = new UITextureView(texture);
     const textureTransform = textureView.calculateUVTransform();
 
-    // A copy: the caller may pass the same options to several elements
+    /* Copied, since the caller may pass the same options to several elements */
     options = {
       ...options,
       width: options.width ?? textureView.width,
@@ -117,12 +114,10 @@ export class UINineSlice extends UIElement {
     return this.sliceRegionsInternal;
   }
 
-  /** Multiplicative tint. Alpha channel controls opacity. */
   public set color(value: UIColorConfig) {
     this.colorInternal.set(value);
   }
 
-  /** Controls how sliceRegions values are interpreted */
   public set regionMode(value: UINineSliceRegionMode) {
     if (this.regionModeInternal !== value) {
       this.regionModeInternal = value;
@@ -130,17 +125,14 @@ export class UINineSlice extends UIElement {
     }
   }
 
-  /** Border size in normalized texture coordinates (0 to 1) */
   public set sliceBorders(value: UIInsetsConfig) {
     this.sliceBordersInternal.set(value);
   }
 
-  /** Region size. Interpretation depends on regionMode. */
   public set sliceRegions(value: UIInsetsConfig) {
     this.sliceRegionsInternal.set(value);
   }
 
-  /** Frees resources of the nine slice */
   protected override destroyInternal(): void {
     this.texture.signalDimensionsChanged.off(this.onTextureDimensionsChanged);
     super.destroyInternal();
@@ -150,17 +142,19 @@ export class UINineSlice extends UIElement {
     let properties: Record<string, UIProperty> | undefined;
 
     const sliceBordersDirty =
-      this.textureDimensionsDirty || this.sliceBordersInternal.dirty || this.texture.trimDirty;
+      this.textureDimensionsDirty ||
+      this.sliceBordersInternal.version !== this.appliedSliceBordersVersion ||
+      this.texture.trimVersion !== this.appliedTrimVersion;
 
     if (sliceBordersDirty) {
       properties ??= {};
       properties["sliceBorders"] = this.calculateSliceBordersForShader(this.sliceBordersVector);
-      this.sliceBordersInternal.setDirtyFalse();
+      this.appliedSliceBordersVersion = this.sliceBordersInternal.version;
       this.textureDimensionsDirty = false;
     }
 
     const sliceRegionsDirty =
-      this.sliceRegionsInternal.dirty ||
+      this.sliceRegionsInternal.version !== this.appliedSliceRegionsVersion ||
       this.regionModeDirty ||
       (this.regionModeInternal === UINineSliceRegionMode.WORLD &&
         this.consumeElementDimensionsChange());
@@ -168,36 +162,37 @@ export class UINineSlice extends UIElement {
     if (sliceRegionsDirty) {
       properties ??= {};
       properties["sliceRegions"] = this.calculateSliceRegionsForShader(this.sliceRegionsVector);
-      this.sliceRegionsInternal.setDirtyFalse();
+      this.appliedSliceRegionsVersion = this.sliceRegionsInternal.version;
       this.regionModeDirty = false;
       this.setElementDimensionsDirtyFalse();
     }
 
-    if (this.colorInternal.dirty) {
+    if (this.colorInternal.version !== this.appliedColorVersion) {
       properties ??= {};
       properties["color"] = this.colorInternal;
-      this.colorInternal.setDirtyFalse();
+      this.appliedColorVersion = this.colorInternal.version;
     }
 
-    if (this.texture.textureDirty) {
+    if (this.texture.textureVersion !== this.appliedTextureVersion) {
       properties ??= {};
       properties["texture"] = this.texture.texture;
-      this.texture.setTextureDirtyFalse();
+      this.appliedTextureVersion = this.texture.textureVersion;
     }
 
-    if (this.texture.uvTransformDirty) {
+    if (this.texture.uvTransformVersion !== this.appliedUVTransformVersion) {
       properties ??= {};
       properties["textureTransform"] = this.texture.calculateUVTransform(this.textureTransform);
-      this.texture.setUVTransformDirtyFalse();
+      this.appliedUVTransformVersion = this.texture.uvTransformVersion;
     }
 
     if (properties) {
       this.sceneWrapper.setProperties(this.planeHandler, properties);
     }
 
-    const isTransformDirty = this.micro.dirty || this.texture.trimDirty || this.placementDirty;
+    const transformChanged =
+      this.texture.trimVersion !== this.appliedTrimVersion || this.placementChanged;
 
-    if (isTransformDirty) {
+    if (transformChanged) {
       const micro = this.micro;
       const textureTrim = this.texture.trim;
 
@@ -223,9 +218,8 @@ export class UINineSlice extends UIElement {
           textureTrim.bottom,
         ),
       );
-      this.micro.setDirtyFalse();
-      this.texture.setTrimDirtyFalse();
-      this.setPlacementDirtyFalse();
+      this.appliedTrimVersion = this.texture.trimVersion;
+      this.recordPlacement();
     }
   }
 

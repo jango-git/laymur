@@ -11,17 +11,13 @@ import {
 } from "../miscellaneous/miscellaneous.js";
 import { UISpawnModule } from "./UISpawnModule.js";
 
-/**
- * Assigns random rotation to particles.
- *
- * Initial rotation is chosen uniformly from the specified range.
- */
+/** Assigns each particle a rotation picked uniformly from a range */
 export class UISpawnRandomRotation extends UISpawnModule<{ builtin: "Matrix4" }> {
   public requiredProperties = { builtin: "Matrix4" } as const;
   private rotationInternal: UIRange;
 
   /**
-   * @param rotation - Rotation range in radians. Accepts number, tuple, or range object
+   * @param rotation - Rotation range in radians
    */
   constructor(rotation: UIRangeConfig = { min: -Math.PI, max: Math.PI }) {
     super();

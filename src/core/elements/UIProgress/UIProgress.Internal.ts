@@ -2,7 +2,6 @@ import type { UIColorConfig } from "../../miscellaneous/color/UIColor.Internal.j
 import type { UIProgressMaskFunction } from "../../miscellaneous/mask-function/UIProgressMaskFunction.js";
 import type { UIElementOptions } from "../UIElement/UIElement.Internal.js";
 
-/** Configuration options for UIProgress */
 export interface UIProgressOptions extends UIElementOptions {
   /** Multiplicative tint */
   color: UIColorConfig;

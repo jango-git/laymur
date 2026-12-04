@@ -11,17 +11,13 @@ import {
 } from "../miscellaneous/miscellaneous.js";
 import { UISpawnModule } from "./UISpawnModule.js";
 
-/**
- * Assigns random lifetime to particles.
- *
- * Lifetime is chosen uniformly from the specified range.
- */
+/** Assigns each particle a lifetime picked uniformly from a range */
 export class UISpawnRandomLifetime extends UISpawnModule<{ builtin: "Matrix4" }> {
   public readonly requiredProperties = { builtin: "Matrix4" } as const;
   private lifetimeInternal: UIRange;
 
   /**
-   * @param lifetime - Lifetime range in seconds. Accepts number, tuple, or range object
+   * @param lifetime - Lifetime range in seconds
    */
   constructor(lifetime: UIRangeConfig = { min: 4, max: 8 }) {
     super();

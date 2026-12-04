@@ -1,4 +1,3 @@
-/** Configuration options for UIAnchor */
 export interface UIAnchorOptions {
   /** X coordinate in world units */
   x: number;

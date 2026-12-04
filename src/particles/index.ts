@@ -25,6 +25,24 @@ export type {
   UIRangeConfig,
   UIVector2Config,
 } from "./miscellaneous/miscellaneous.js";
+export {
+  BUILTIN_OFFSET_AGE,
+  BUILTIN_OFFSET_LIFETIME,
+  BUILTIN_OFFSET_POSITION_X,
+  BUILTIN_OFFSET_POSITION_Y,
+  BUILTIN_OFFSET_RANDOM_A,
+  BUILTIN_OFFSET_RANDOM_B,
+  BUILTIN_OFFSET_RANDOM_C,
+  BUILTIN_OFFSET_RANDOM_D,
+  BUILTIN_OFFSET_RANDOM_E,
+  BUILTIN_OFFSET_RANDOM_F,
+  BUILTIN_OFFSET_ROTATION,
+  BUILTIN_OFFSET_SCALE_X,
+  BUILTIN_OFFSET_SCALE_Y,
+  BUILTIN_OFFSET_TORQUE,
+  BUILTIN_OFFSET_VELOCITY_X,
+  BUILTIN_OFFSET_VELOCITY_Y,
+} from "./miscellaneous/miscellaneous.js";
 export { particleRandom, particleRandomStream, UIEasing } from "./miscellaneous/miscellaneous.js";
 export { UIRenderingColorOverLife } from "./renderingModules/UIRenderingColorOverLife.js";
 export { UIRenderingColorOverVelocity } from "./renderingModules/UIRenderingColorOverVelocity.js";

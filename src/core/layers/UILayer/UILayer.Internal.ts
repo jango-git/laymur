@@ -4,11 +4,21 @@ import { assertValidPositiveNumber } from "../../miscellaneous/asserts.js";
 import { UIColorOutput } from "../../miscellaneous/UIColorOutput.js";
 import { UIMode } from "../../miscellaneous/UIMode.js";
 import { UIOrientation } from "../../miscellaneous/UIOrientation.js";
+import type { UILayerOutput } from "../UILayerOutput/UILayerOutput.js";
+import type { UILayer } from "./UILayer.js";
+
+/** Pointer event of a layer, in layer coordinates */
+export interface UILayerInputEventData {
+  x: number;
+  y: number;
+  identifier: number;
+  /** Layer that emitted the event */
+  layer: UILayer;
+}
 
 /** Layer visibility and interactivity state */
 export type UILayerMode = UIMode.HIDDEN | UIMode.VISIBLE | UIMode.INTERACTIVE;
 
-/** Layer orientation state */
 export type UILayerOrientation =
   UIOrientation.VERTICAL | UIOrientation.HORIZONTAL | UIOrientation.SQUARE;
 
@@ -35,7 +45,6 @@ export interface UILayerCompilation {
   compileScene(scene: Object3D, camera: Camera, renderTarget: WebGLRenderTarget): void;
 }
 
-/** Configuration options for UILayer */
 export interface UILayerOptions {
   /** Initial width */
   width: number;
@@ -45,28 +54,32 @@ export interface UILayerOptions {
   name: string;
   /** Initial visibility and interactivity mode */
   mode: UILayerMode;
-  /** Aspects the layer counts as square; null for no square orientation */
+  /** Aspects the layer counts as square, null for no square orientation */
   squareAspectRange: UIAspectRange | null;
+  /** Initial opacity, see `UILayer.opacity` */
+  opacity: number;
 }
 
 /** How a subclass of UILayer draws and sizes the layer, passed to the base constructor */
 export interface UILayerSetup {
-  /** Orientation the subclass sized the layer for; classified from the size if omitted */
+  /** Orientation the subclass sized the layer for. Classified from the size if omitted. */
   orientation?: UILayerOrientation;
-  /** Color the layer writes */
-  colorOutput?: UIColorOutput;
+  /**
+   * Where the layer is drawn. Over the current render target if omitted.
+   * @internal
+   */
+  output?: UILayerOutput;
 }
 
 export const LAYER_DEFAULT_SIZE = 1024;
 export const LAYER_DEFAULT_COLOR_OUTPUT = UIColorOutput.RENDERER;
 export const LAYER_DEFAULT_NAME = "";
 export const LAYER_DEFAULT_MODE: UILayerMode = UIMode.VISIBLE;
+export const LAYER_DEFAULT_OPACITY = 1;
 
 /**
  * Validates an aspect range and copies it.
- * @param range Range to validate
  * @param subject Value name for error messages
- * @returns Copy of the range
  * @throws If an end is not positive, min is above 1 or max is below 1
  */
 export function copyValidAspectRange(range: UIAspectRange, subject: string): UIAspectRange {
@@ -82,9 +95,7 @@ export function copyValidAspectRange(range: UIAspectRange, subject: string): UIA
 
 /**
  * Orientation of an area.
- * @param width Area width
- * @param height Area height
- * @param squareAspectRange Aspects counted as square; null for none
+ * @param squareAspectRange Aspects counted as square, null for none
  * @returns SQUARE within the range, otherwise HORIZONTAL if wider than high, else VERTICAL
  */
 export function calculateLayerOrientation(

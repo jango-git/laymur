@@ -13,21 +13,11 @@ export enum UIOrientation {
   ALWAYS = 7,
 }
 
-/**
- * Resolves optional orientation.
- * @param orientation Orientation to resolve
- * @returns Orientation or ALWAYS if undefined
- */
+/** ALWAYS when undefined */
 export function resolveOrientation(orientation?: UIOrientation): UIOrientation {
   return orientation ?? UIOrientation.ALWAYS;
 }
 
-/**
- * Checks whether a set of orientations includes the orientation of a layer.
- * @param orientations Orientation flags
- * @param layerOrientation Orientation of the layer
- * @returns True if the flag of the layer orientation is set
- */
 export function isOrientationIncluded(
   orientations: UIOrientation,
   layerOrientation: UIOrientation,

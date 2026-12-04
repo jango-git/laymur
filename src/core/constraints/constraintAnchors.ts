@@ -7,10 +7,8 @@ export const DEFAULT_ANCHOR = 0.5;
 /**
  * Builds the position of an anchor along one axis: position + size * anchor for a plane
  * element, and the position itself for a point element.
- * @param element Anchored element
  * @param anchor Anchor on the element (0 = left or bottom, 0.5 = center, 1 = right or top)
  * @param vertical True for the vertical axis
- * @returns Expression of the anchor position
  * @throws If the element is neither a point nor a plane element
  */
 export function buildAnchorExpression(

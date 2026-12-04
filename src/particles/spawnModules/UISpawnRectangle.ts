@@ -13,11 +13,7 @@ import {
 } from "../miscellaneous/miscellaneous.js";
 import { UISpawnModule } from "./UISpawnModule.js";
 
-/**
- * Spawns particles at random positions within a rectangle.
- *
- * Position is chosen uniformly within the bounds defined by min and max.
- */
+/** Spawns particles at positions uniform within a rectangle */
 export class UISpawnRectangle extends UISpawnModule<{ builtin: "Matrix4" }> {
   public readonly requiredProperties = { builtin: "Matrix4" } as const;
   private minInternal: Vector2Like;

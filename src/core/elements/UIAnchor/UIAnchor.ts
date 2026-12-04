@@ -21,12 +21,6 @@ export class UIAnchor implements UILayerElement, UIPointElement {
 
   private destroyedInternal = false;
 
-  /**
-   * Creates a new UIAnchor instance.
-   *
-   * @param layer - Layer containing this anchor
-   * @param options - Configuration options
-   */
   constructor(
     public readonly layer: UILayer,
     options?: Partial<UIAnchorOptions>,
@@ -61,14 +55,12 @@ export class UIAnchor implements UILayerElement, UIPointElement {
     return this.solverWrapper.readVariableValue(this.yVariable);
   }
 
-  /** X coordinate relative to layer origin (bottom-left) */
   public set x(value: number) {
     assertNotDestroyed(this, "element", "UIAnchor.x");
     assertValidNumber(value, "UIAnchor.x");
     this.solverWrapper.suggestVariableValue(this.xVariable, value);
   }
 
-  /** Y coordinate relative to layer origin (bottom-left) */
   public set y(value: number) {
     assertNotDestroyed(this, "element", "UIAnchor.y");
     assertValidNumber(value, "UIAnchor.y");
@@ -90,12 +82,12 @@ export class UIAnchor implements UILayerElement, UIPointElement {
     this.layer.removeElement(this);
   }
 
-  /** Solver variables of the element; constraints that use any of them are destroyed with it */
+  /** Solver variables of the element. Constraints that use any of them are destroyed with it. */
   protected getSolverVariables(): number[] {
     return [this.xVariable, this.yVariable];
   }
 
-  /** Frees what the element holds; called once, after its constraints are destroyed */
+  /** Frees what the element holds. Called once, after its constraints are destroyed. */
   protected destroyInternal(): void {
     this.solverWrapper.removeVariable(this.yVariable);
     this.solverWrapper.removeVariable(this.xVariable);

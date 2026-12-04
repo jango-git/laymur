@@ -17,11 +17,11 @@ import {
 import { UIBehaviorModule } from "./UIBehaviorModule.js";
 
 /**
- * Turns the motion of particles around a center: position and velocity rotate together at an
+ * Turns the motion of particles around a center. Position and velocity rotate together at an
  * angular speed, so a particle at rest circles the center at its distance and one moving outward
  * spirals.
  *
- * The rotation is kinematic, not a force: the distance to the center stays unless the velocity
+ * The rotation is kinematic, not a force, so the distance to the center stays unless the velocity
  * changes it. The center is in the particle space of the emitter.
  */
 export class UIBehaviorOrbit extends UIBehaviorModule<{ builtin: "Matrix4" }> {
@@ -30,9 +30,8 @@ export class UIBehaviorOrbit extends UIBehaviorModule<{ builtin: "Matrix4" }> {
   private angularSpeedInternal: UIRange;
 
   /**
-   * @param angularSpeed - Radians per second, counter-clockwise for positive values. Accepts
-   * number, tuple, or range object
-   * @param center - Center of the rotation
+   * @param angularSpeed - Radians per second, counter-clockwise for positive values, picked per
+   * particle from the range
    */
   constructor(angularSpeed: UIRangeConfig, center: UIVector2Config = 0) {
     super();

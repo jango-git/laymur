@@ -5,12 +5,9 @@ import { isUILayerElement } from "../miscellaneous/shared.js";
 import type { UIExpression } from "../miscellaneous/UIExpression.js";
 
 /**
- * Validates constraint arguments are from same layer.
- * @param a First constraint subject
- * @param b Second constraint subject
+ * Returns the layer of A and B. Outside production builds, throws if A or B is destroyed, is
+ * neither a layer nor a layer element, or lies on another layer, or if both are layers.
  * @param subject Constraint name for error messages
- * @returns Common layer for both subjects
- * @throws If subjects are invalid or from different layers
  */
 export function assertValidConstraintArguments(a: unknown, b: unknown, subject: string): UILayer {
   if (process.env.NODE_ENV !== "production") {
@@ -64,15 +61,10 @@ export function assertValidConstraintArguments(a: unknown, b: unknown, subject: 
 }
 
 /**
- * Validates interpolation constraint subjects.
+ * Returns the layer of A, B and C. Outside production builds, throws if a subject is destroyed or
+ * of a wrong kind, the subjects lie on different layers, C equals A or B, or A equals B with
+ * anchors closer than `EPSILON`.
  * @param subject Constraint name for error messages
- * @param a First element
- * @param b Second element
- * @param c Element to interpolate
- * @param anchorA Anchor on element A
- * @param anchorB Anchor on element B
- * @returns Common layer for all subjects
- * @throws If subjects violate interpolation constraints
  */
 export function assertValidInterpolationConstraintArguments(
   subject: string,
@@ -148,11 +140,8 @@ export function assertValidInterpolationConstraintArguments(
 }
 
 /**
- * Validates the element of a single element constraint.
- * @param element Constrained element
+ * Returns the layer of the element. Outside production builds, throws if the element is destroyed.
  * @param subject Constraint name for error messages
- * @returns Layer of the element
- * @throws If the element is destroyed
  */
 export function assertValidConstraintElement(element: UILayerElement, subject: string): UILayer {
   if (process.env.NODE_ENV !== "production") {
@@ -162,12 +151,9 @@ export function assertValidConstraintElement(element: UILayerElement, subject: s
 }
 
 /**
- * Validates that the expressions of a custom constraint refer only to existing variables.
- * @param layer Layer of the constraint
- * @param expressions Constraint expressions
+ * Returns the layer. Outside production builds, throws if the layer is destroyed or the
+ * expressions refer to a variable that does not exist in it.
  * @param subject Constraint name for error messages
- * @returns The layer
- * @throws If the layer is destroyed or a variable does not exist
  */
 export function assertValidConstraintExpressions(
   layer: UILayer,
@@ -188,12 +174,8 @@ export function assertValidConstraintExpressions(
 }
 
 /**
- * Validates that a constraint subject is not destroyed. A constraint made with a destroyed
- * subject would stay in the layer without a solver constraint.
- * @param value Element or layer
- * @param name Subject name for error messages
- * @param subject Constraint name for error messages
- * @throws If the subject is destroyed
+ * Throws if the element or layer is destroyed. A constraint made with a destroyed subject would
+ * stay in the layer without a solver constraint.
  */
 function assertNotDestroyed(value: unknown, name: string, subject: string): void {
   if (

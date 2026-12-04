@@ -14,7 +14,7 @@ import {
 /**
  * Transforms that don't affect constraints.
  *
- * Input follows them by default: a moved, rotated or scaled element is hit where it is drawn.
+ * Input follows them by default, so a moved, rotated or scaled element is hit where it is drawn.
  * Turn {@link affectsInput} off for effects such as shrinking a button while it is pressed,
  * where the hit area should stay put under the finger.
  */
@@ -29,13 +29,8 @@ export class UIMicro {
   private anchorModeInternal: UIMicroAnchorMode;
   private affectsInputInternal: boolean;
 
-  private dirtyInternal = true;
+  private versionInternal = 0;
 
-  /**
-   * Creates UIMicro instance.
-   *
-   * @param config - Transform configuration
-   */
   constructor(config?: Partial<UIMicroConfig>) {
     this.xInternal = config?.x ?? MICRO_DEFAULT_POSITION;
     this.yInternal = config?.y ?? MICRO_DEFAULT_POSITION;
@@ -46,6 +41,13 @@ export class UIMicro {
     this.rotationInternal = config?.rotation ?? MICRO_DEFAULT_ROTATION;
     this.anchorModeInternal = config?.anchorMode ?? MICRO_DEFAULT_ANCHOR_MODE;
     this.affectsInputInternal = config?.affectsInput ?? MICRO_DEFAULT_AFFECTS_INPUT;
+    assertValidNumber(this.xInternal, "UIMicro.constructor.config.x");
+    assertValidNumber(this.yInternal, "UIMicro.constructor.config.y");
+    assertValidNumber(this.anchorXInternal, "UIMicro.constructor.config.anchorX");
+    assertValidNumber(this.anchorYInternal, "UIMicro.constructor.config.anchorY");
+    assertValidNumber(this.scaleXInternal, "UIMicro.constructor.config.scaleX");
+    assertValidNumber(this.scaleYInternal, "UIMicro.constructor.config.scaleY");
+    assertValidNumber(this.rotationInternal, "UIMicro.constructor.config.rotation");
   }
 
   /** X offset in world units */
@@ -101,9 +103,9 @@ export class UIMicro {
     return this.affectsInputInternal;
   }
 
-  /** @internal */
-  public get dirty(): boolean {
-    return this.dirtyInternal;
+  /** Grows with every change, to compare with a value seen before */
+  public get version(): number {
+    return this.versionInternal;
   }
 
   /** X offset in world units */
@@ -111,7 +113,7 @@ export class UIMicro {
     assertValidNumber(value, "UIMicro.x");
     if (value !== this.xInternal) {
       this.xInternal = value;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
   }
 
@@ -120,7 +122,7 @@ export class UIMicro {
     assertValidNumber(value, "UIMicro.y");
     if (value !== this.yInternal) {
       this.yInternal = value;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
   }
 
@@ -129,7 +131,7 @@ export class UIMicro {
     assertValidNumber(value, "UIMicro.anchorX");
     if (value !== this.anchorXInternal) {
       this.anchorXInternal = value;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
   }
 
@@ -138,7 +140,7 @@ export class UIMicro {
     assertValidNumber(value, "UIMicro.anchorY");
     if (value !== this.anchorYInternal) {
       this.anchorYInternal = value;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
   }
 
@@ -147,7 +149,7 @@ export class UIMicro {
     assertValidNumber(value, "UIMicro.scaleX");
     if (value !== this.scaleXInternal) {
       this.scaleXInternal = value;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
   }
 
@@ -156,7 +158,7 @@ export class UIMicro {
     assertValidNumber(value, "UIMicro.scaleY");
     if (value !== this.scaleYInternal) {
       this.scaleYInternal = value;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
   }
 
@@ -166,7 +168,7 @@ export class UIMicro {
     const rotation = MathUtils.degToRad(value);
     if (rotation !== this.rotationInternal) {
       this.rotationInternal = rotation;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
   }
 
@@ -175,7 +177,7 @@ export class UIMicro {
     assertValidNumber(value, "UIMicro.rotation");
     if (value !== this.rotationInternal) {
       this.rotationInternal = value;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
   }
 
@@ -183,7 +185,7 @@ export class UIMicro {
   public set anchorMode(value: UIMicroAnchorMode) {
     if (value !== this.anchorModeInternal) {
       this.anchorModeInternal = value;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
   }
 
@@ -201,7 +203,7 @@ export class UIMicro {
     if (scale !== this.scaleXInternal || scale !== this.scaleYInternal) {
       this.scaleXInternal = scale;
       this.scaleYInternal = scale;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
   }
 
@@ -211,16 +213,14 @@ export class UIMicro {
     if (anchor !== this.anchorXInternal || anchor !== this.anchorYInternal) {
       this.anchorXInternal = anchor;
       this.anchorYInternal = anchor;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
   }
 
-  /** @internal */
-  public setDirtyFalse(): void {
-    this.dirtyInternal = false;
-  }
-
-  /** Resets all transforms to defaults */
+  /**
+   * Resets offset, anchor, scale and rotation to the defaults. `anchorMode` and `affectsInput`
+   * stay as they are.
+   */
   public reset(): void {
     if (
       this.xInternal !== MICRO_DEFAULT_POSITION ||
@@ -238,11 +238,11 @@ export class UIMicro {
       this.scaleXInternal = MICRO_DEFAULT_SCALE;
       this.scaleYInternal = MICRO_DEFAULT_SCALE;
       this.rotationInternal = MICRO_DEFAULT_ROTATION;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
   }
 
-  /** Copies transforms from another instance */
+  /** Copies everything except `affectsInput` */
   public copy(value: UIMicro): void {
     if (
       this.xInternal !== value.xInternal ||
@@ -262,7 +262,7 @@ export class UIMicro {
       this.scaleYInternal = value.scaleYInternal;
       this.rotationInternal = value.rotationInternal;
       this.anchorModeInternal = value.anchorModeInternal;
-      this.dirtyInternal = true;
+      this.versionInternal++;
     }
   }
 }

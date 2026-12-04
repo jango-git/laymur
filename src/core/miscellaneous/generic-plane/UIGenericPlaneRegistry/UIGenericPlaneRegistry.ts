@@ -1,36 +1,48 @@
-import type { Matrix4, Object3D, Scene } from "three";
+import type { Group, Matrix4, Object3D } from "three";
 import { Matrix3 } from "three";
 
-import type { UIColorOutput } from "../../UIColorOutput.js";
+import { isRenderable } from "../../renderables.js";
 import type { UITransparencyMode } from "../../UITransparencyMode.js";
-import type { GLProperty, HSLAdjustment, PlaneMask, UIProperty } from "../shared.js";
+import type {
+  GLProperty,
+  HSLAdjustment,
+  PlaneLayerOutput,
+  PlaneMask,
+  UIProperty,
+} from "../shared.js";
 import {
   cloneGLProperties,
   cloneProperties,
   convertUIPropertiesToGLProperties,
-  extractZIndex,
+  extractDepth,
   isSameMaskVariant,
 } from "../shared.js";
 import { UIGenericInstancedPlane } from "../UIGenericInstancedPlane/UIGenericInstancedPlane.js";
 import type { PlaneDescriptor, PlaneState } from "./UIGenericPlaneRegistry.Internal.js";
 
 /**
- * Manages shader plane instances with automatic batching based on zIndex order.
+ * Batches shader planes into instanced meshes in depth order.
  *
- * Uses dirty/flush pattern:
- * - Mutations update internal state and mark dirty
- * - flush() applies all pending changes to GPU representation
- * - setVisibility is immediate (doesn't affect structure)
+ * Changes that can move a plane to another mesh wait for flush():
+ * - creating or destroying a plane
+ * - a change of depth, texture, transparency, mask program or sampled mask texture
+ * - inserting, moving or removing an ordered object
  *
- * Ordered objects, such as particle emitters, are placed by depth on the same scale as plane
- * zIndex; an object is above a plane of equal depth. No mesh spans the depth of an ordered object,
- * so the object gets a renderOrder between the meshes below and above it.
+ * Other changes are written into the mesh at once.
+ *
+ * Ordered objects, such as particle emitters and the objects of `UIObjectElement`, are placed by
+ * depth on the same scale as planes. An object is above a plane of equal depth. No mesh spans the
+ * depth of an ordered object, so every plane mesh and every object takes a slot of the draw order.
+ * A mesh draws with its slot as renderOrder. The renderables inside an object share its slot and
+ * are drawn in the order of the scene graph, also those added after the object was inserted.
+ * Groups inside an object would give their meshes a group order of their own in three.js, so
+ * they get that of the parent of the planes.
  *
  * @internal
  */
 export class UIPlaneRegistry {
-  private readonly scene: Scene;
-  private readonly colorOutput: UIColorOutput;
+  private readonly parent: Object3D;
+  private readonly layerOutput: PlaneLayerOutput;
 
   private readonly handlerToState: Map<number, PlaneState> = new Map();
   private lastHandler = 0;
@@ -38,25 +50,26 @@ export class UIPlaneRegistry {
   private readonly orderedMeshes: UIGenericInstancedPlane[] = [];
   private readonly handlerToDescriptor: Map<number, PlaneDescriptor> = new Map();
   private readonly objectToDepth: Map<Object3D, number> = new Map();
+  /** Draw order slot of each ordered object, as of the last structural flush */
+  private readonly objectToSlot: Map<Object3D, number> = new Map();
 
   private readonly pendingCreate: Set<number> = new Set();
   private readonly pendingDelete: Set<number> = new Set();
   private readonly pendingRelocate: Set<number> = new Set();
   private needsFlush = false;
-  private revisionInternal = 0;
+  private versionInternal = 0;
 
   /**
-   * @param scene Scene the planes are added to
-   * @param colorOutput Color the layer of the planes writes
+   * @param parent Object the planes are added to
    */
-  constructor(scene: Scene, colorOutput: UIColorOutput) {
-    this.scene = scene;
-    this.colorOutput = colorOutput;
+  constructor(parent: Object3D, layerOutput: PlaneLayerOutput) {
+    this.parent = parent;
+    this.layerOutput = layerOutput;
   }
 
   /** Grows with every change of the planes or of the ordered objects */
-  public get revision(): number {
-    return this.revisionInternal;
+  public get version(): number {
+    return this.versionInternal;
   }
 
   /** Sum of the versions of the textures sampled by the planes, see UIGenericInstancedPlane */
@@ -69,10 +82,8 @@ export class UIPlaneRegistry {
   }
 
   /**
-   * Creates plane with given shader and properties.
-   * Properties and transform are cloned; originals can be safely modified.
-   * Changes are pending until flush() is called.
-   * @returns Plane handler for subsequent operations
+   * Properties and transform are cloned.
+   * @returns Handler of the plane
    */
   public createPlane(
     source: string,
@@ -83,10 +94,10 @@ export class UIPlaneRegistry {
     blend: number,
     hsl: HSLAdjustment,
   ): number {
-    this.revisionInternal++;
+    this.versionInternal++;
     const handler = this.lastHandler++;
     const glProperties = convertUIPropertiesToGLProperties(cloneProperties(properties));
-    const zIndex = extractZIndex(transform);
+    const depth = extractDepth(transform);
 
     const state: PlaneState = {
       source,
@@ -97,7 +108,7 @@ export class UIPlaneRegistry {
       blend,
       hsl: { h: hsl.h, s: hsl.s, l: hsl.l },
       mask: null,
-      zIndex,
+      depth,
     };
 
     this.handlerToState.set(handler, state);
@@ -107,11 +118,8 @@ export class UIPlaneRegistry {
     return handler;
   }
 
-  /**
-   * Removes plane. Changes are pending until flush() is called.
-   */
   public destroyPlane(handler: number): void {
-    this.revisionInternal++;
+    this.versionInternal++;
     if (!this.handlerToState.has(handler)) {
       throw new Error(
         `UIPlaneRegistry.destroyPlane: handler ${handler} not found; its element may be destroyed`,
@@ -131,14 +139,8 @@ export class UIPlaneRegistry {
     this.needsFlush = true;
   }
 
-  /**
-   * Updates plane properties.
-   * Values are copied; originals can be safely modified.
-   * If texture changes, element will be relocated on flush().
-   * Instantiable properties are applied immediately.
-   */
   public setProperties(handler: number, properties: Record<string, UIProperty>): void {
-    this.revisionInternal++;
+    this.versionInternal++;
     const state = this.resolveState(handler);
     const glProperties = convertUIPropertiesToGLProperties(properties);
 
@@ -160,8 +162,10 @@ export class UIPlaneRegistry {
 
       state.properties[name] = {
         value: newProp.value,
-        // A mat3 field keeps the layout it was created with for any Matrix3, affine or full,
-        // see UIAffineMatrix3; the element stays in its batch
+        /*
+         * A mat3 field keeps the layout it was created with for any Matrix3, affine or full (see
+         * UIAffineMatrix3), so the element stays in its batch
+         */
         glslTypeInfo:
           oldProp.glslTypeInfo.glslTypeName === "mat3" && newProp.value instanceof Matrix3
             ? oldProp.glslTypeInfo
@@ -180,21 +184,17 @@ export class UIPlaneRegistry {
     }
   }
 
-  /**
-   * Updates plane transform matrix.
-   * Matrix is copied; original can be safely modified.
-   * If zIndex changes, element will be relocated on flush().
-   */
+  /** The matrix is copied */
   public setTransform(handler: number, transform: Matrix4): void {
-    this.revisionInternal++;
+    this.versionInternal++;
     const state = this.resolveState(handler);
-    const newZIndex = extractZIndex(transform);
-    const oldZIndex = state.zIndex;
+    const newDepth = extractDepth(transform);
+    const oldDepth = state.depth;
 
     state.transform.copy(transform);
-    state.zIndex = newZIndex;
+    state.depth = newDepth;
 
-    if (oldZIndex !== newZIndex && !this.pendingCreate.has(handler)) {
+    if (oldDepth !== newDepth && !this.pendingCreate.has(handler)) {
       this.pendingRelocate.add(handler);
       this.needsFlush = true;
     } else {
@@ -205,12 +205,8 @@ export class UIPlaneRegistry {
     }
   }
 
-  /**
-   * Updates plane visibility.
-   * This is applied immediately (doesn't affect batching structure).
-   */
   public setVisibility(handler: number, visibility: boolean): void {
-    this.revisionInternal++;
+    this.versionInternal++;
     const state = this.resolveState(handler);
     state.visibility = visibility;
 
@@ -220,12 +216,9 @@ export class UIPlaneRegistry {
     }
   }
 
-  /**
-   * Updates plane blend factor (1 = normal over, 0 = additive).
-   * This is applied immediately (doesn't affect batching structure).
-   */
+  /** @param blend 1 composites over the destination, 0 adds to it */
   public setBlend(handler: number, blend: number): void {
-    this.revisionInternal++;
+    this.versionInternal++;
     const state = this.resolveState(handler);
     state.blend = blend;
 
@@ -235,12 +228,8 @@ export class UIPlaneRegistry {
     }
   }
 
-  /**
-   * Updates plane HSL adjustment (hue in turns, saturation multiplier, lightness offset).
-   * This is applied immediately (doesn't affect batching structure).
-   */
   public setHSL(handler: number, hsl: HSLAdjustment): void {
-    this.revisionInternal++;
+    this.versionInternal++;
     const state = this.resolveState(handler);
     state.hsl.h = hsl.h;
     state.hsl.s = hsl.s;
@@ -253,13 +242,11 @@ export class UIPlaneRegistry {
   }
 
   /**
-   * Updates plane mask; null removes it. Data is copied.
-   * Each mask program, together with the texture it samples, is a shader variant of its own, so
-   * a change of either relocates the element on flush(). A change of the data alone is applied
-   * immediately.
+   * Null removes the mask. The data is copied. Each mask program, together with the texture it
+   * samples, is a shader variant of its own.
    */
   public setMask(handler: number, mask: Readonly<PlaneMask> | null): void {
-    this.revisionInternal++;
+    this.versionInternal++;
     const state = this.resolveState(handler);
     const previous = state.mask;
     const variantChanged = !isSameMaskVariant(previous, mask);
@@ -293,17 +280,13 @@ export class UIPlaneRegistry {
     }
   }
 
-  /**
-   * Updates plane transparency mode.
-   * Element will be relocated on flush() if transparency changes.
-   */
   public setTransparency(handler: number, transparency: UITransparencyMode): void {
     const state = this.resolveState(handler);
 
     if (state.transparency === transparency) {
       return;
     }
-    this.revisionInternal++;
+    this.versionInternal++;
 
     state.transparency = transparency;
 
@@ -314,11 +297,11 @@ export class UIPlaneRegistry {
   }
 
   /**
-   * Adds an object drawn between planes at the given depth.
-   * Its renderOrder is managed by the registry. Changes are pending until flush() is called.
+   * Adds an object drawn between planes at the given depth. The renderOrder of the renderables
+   * inside it, and of the groups inside it, is managed by the registry.
    */
   public insertOrderedObject(object: Object3D, depth: number): void {
-    this.revisionInternal++;
+    this.versionInternal++;
     if (this.objectToDepth.has(object)) {
       throw new Error(
         `UIPlaneRegistry.insertOrderedObject: object ${object.id} is already inserted`,
@@ -326,14 +309,10 @@ export class UIPlaneRegistry {
     }
 
     this.objectToDepth.set(object, depth);
-    this.scene.add(object);
+    this.parent.add(object);
     this.needsFlush = true;
   }
 
-  /**
-   * Moves an ordered object to the given depth.
-   * Changes are pending until flush() is called.
-   */
   public setOrderedObjectDepth(object: Object3D, depth: number): void {
     const currentDepth = this.objectToDepth.get(object);
     if (currentDepth === undefined) {
@@ -345,46 +324,35 @@ export class UIPlaneRegistry {
     if (currentDepth !== depth) {
       this.objectToDepth.set(object, depth);
       this.needsFlush = true;
-      this.revisionInternal++;
+      this.versionInternal++;
     }
   }
 
-  /**
-   * Removes an ordered object; the meshes it separated merge back on flush().
-   */
+  /** The meshes the object separated merge back on flush() */
   public removeOrderedObject(object: Object3D): void {
-    this.revisionInternal++;
+    this.versionInternal++;
     if (!this.objectToDepth.delete(object)) {
       throw new Error(
         `UIPlaneRegistry.removeOrderedObject: object ${object.id} not found; it may be removed already`,
       );
     }
 
-    this.scene.remove(object);
+    this.objectToSlot.delete(object);
+    this.parent.remove(object);
     this.needsFlush = true;
   }
 
   /**
-   * Apply all pending changes to GPU representation.
-   * Call this before rendering.
+   * Applies all pending changes to the GPU representation, and the draw order to the renderables
+   * of the ordered objects. Call it before rendering.
    */
   public flush(): void {
-    if (!this.needsFlush) {
-      return;
+    if (this.needsFlush) {
+      this.flushStructure();
     }
-
-    this.processDeletes();
-    this.processRelocates();
-    this.processCreates();
-    this.splitAtObjects();
-    this.mergeCompatibleNeighbors();
-    this.cleanupEmptyMeshes();
-    this.syncSceneOrder();
-
-    this.pendingCreate.clear();
-    this.pendingDelete.clear();
-    this.pendingRelocate.clear();
-    this.needsFlush = false;
+    for (const [object, slot] of this.objectToSlot) {
+      this.applyObjectOrder(object, slot);
+    }
   }
 
   /**
@@ -393,13 +361,29 @@ export class UIPlaneRegistry {
    */
   public destroy(): void {
     for (const mesh of this.orderedMeshes) {
-      this.scene.remove(mesh);
+      this.parent.remove(mesh);
       mesh.destroy();
     }
     this.orderedMeshes.length = 0;
     this.handlerToState.clear();
     this.handlerToDescriptor.clear();
     this.objectToDepth.clear();
+    this.objectToSlot.clear();
+    this.pendingCreate.clear();
+    this.pendingDelete.clear();
+    this.pendingRelocate.clear();
+    this.needsFlush = false;
+  }
+
+  private flushStructure(): void {
+    this.processDeletes();
+    this.processRelocates();
+    this.processCreates();
+    this.splitAtObjects();
+    this.mergeCompatibleNeighbors();
+    this.cleanupEmptyMeshes();
+    this.syncSceneOrder();
+
     this.pendingCreate.clear();
     this.pendingDelete.clear();
     this.pendingRelocate.clear();
@@ -451,12 +435,12 @@ export class UIPlaneRegistry {
       }
     }
 
-    toCreate.sort((a, b) => a.state.zIndex - b.state.zIndex);
+    toCreate.sort((a, b) => a.state.depth - b.state.depth);
 
     for (let i = 1; i < toCreate.length; i++) {
-      if (toCreate[i].state.zIndex === toCreate[i - 1].state.zIndex) {
+      if (toCreate[i].state.depth === toCreate[i - 1].state.depth) {
         throw new Error(
-          `UIPlaneRegistry.flush: duplicate zIndex=${toCreate[i].state.zIndex} ` +
+          `UIPlaneRegistry.flush: duplicate depth=${toCreate[i].state.depth} ` +
             `for handlers ${toCreate[i - 1].handler} and ${toCreate[i].handler}`,
         );
       }
@@ -468,7 +452,7 @@ export class UIPlaneRegistry {
   }
 
   private insertSingleElement(handler: number, state: PlaneState): void {
-    const { source, properties, transform, visibility, transparency, blend, hsl, mask, zIndex } =
+    const { source, properties, transform, visibility, transparency, blend, hsl, mask, depth } =
       state;
     const maskData = mask?.data ?? null;
 
@@ -480,24 +464,24 @@ export class UIPlaneRegistry {
         continue;
       }
 
-      const meshMinZ = mesh.getZIndexAt(0);
-      const meshMaxZ = mesh.getZIndexAt(mesh.instancesCount - 1);
+      const meshMinZ = mesh.getDepthAt(0);
+      const meshMaxZ = mesh.getDepthAt(mesh.instancesCount - 1);
 
-      if (zIndex < meshMinZ) {
+      if (depth < meshMinZ) {
         newMeshIndex = i;
         break;
       }
 
-      if (zIndex <= meshMaxZ) {
+      if (depth <= meshMaxZ) {
         if (mesh.isCompatibleWith(source, properties, transparency, mask)) {
-          const instanceIndex = this.findInstanceIndexInMesh(mesh, zIndex);
+          const instanceIndex = this.findInstanceIndexInMesh(mesh, depth);
           mesh.insertAt(instanceIndex, properties, transform, visibility, blend, hsl, maskData);
           this.shiftHandlerIndices(mesh, instanceIndex, 1);
           this.handlerToDescriptor.set(handler, { mesh, instanceIndex });
           return;
         }
 
-        const splitIndex = this.findInstanceIndexInMesh(mesh, zIndex);
+        const splitIndex = this.findInstanceIndexInMesh(mesh, depth);
 
         if (splitIndex === 0) {
           newMeshIndex = i;
@@ -518,20 +502,19 @@ export class UIPlaneRegistry {
       cloneGLProperties(properties),
       transparency,
       mask,
-      this.colorOutput,
+      this.layerOutput,
     );
     mesh.insertAt(0, properties, transform, visibility, blend, hsl, maskData);
 
     this.orderedMeshes.splice(newMeshIndex, 0, mesh);
-    this.scene.add(mesh);
+    this.parent.add(mesh);
 
     this.handlerToDescriptor.set(handler, { mesh, instanceIndex: 0 });
   }
 
   /**
-   * Split an existing mesh at the given instance index, inserting the tail half as a
-   * new mesh immediately after it in render order. Descriptors are remapped to follow
-   * their instances into the new mesh.
+   * Splits a mesh at an instance index and inserts the tail as a new mesh right after it in draw
+   * order. Descriptors follow their instances into the new mesh.
    */
   private splitMeshAt(meshIndex: number, mesh: UIGenericInstancedPlane, splitIndex: number): void {
     const tail = mesh.split(splitIndex);
@@ -544,7 +527,7 @@ export class UIPlaneRegistry {
     }
 
     this.orderedMeshes.splice(meshIndex + 1, 0, tail);
-    this.scene.add(tail);
+    this.parent.add(tail);
   }
 
   /**
@@ -559,7 +542,7 @@ export class UIPlaneRegistry {
           continue;
         }
 
-        if (mesh.getZIndexAt(0) <= depth && depth < mesh.getZIndexAt(mesh.instancesCount - 1)) {
+        if (mesh.getDepthAt(0) <= depth && depth < mesh.getDepthAt(mesh.instancesCount - 1)) {
           this.splitMeshAt(i, mesh, this.findInstanceIndexInMesh(mesh, depth));
           break;
         }
@@ -587,8 +570,8 @@ export class UIPlaneRegistry {
         continue;
       }
 
-      const leftMaxZ = left.getZIndexAt(left.instancesCount - 1);
-      const rightMinZ = right.getZIndexAt(0);
+      const leftMaxZ = left.getDepthAt(left.instancesCount - 1);
+      const rightMinZ = right.getDepthAt(0);
 
       if (
         leftMaxZ < rightMinZ &&
@@ -599,7 +582,7 @@ export class UIPlaneRegistry {
         left.merge(right);
         this.remapHandlersAfterMerge(right, left, indexOffset);
 
-        this.scene.remove(right);
+        this.parent.remove(right);
         right.destroy();
         this.orderedMeshes.splice(i + 1, 1);
 
@@ -614,7 +597,7 @@ export class UIPlaneRegistry {
     for (let i = this.orderedMeshes.length - 1; i >= 0; i--) {
       const mesh = this.orderedMeshes[i];
       if (mesh.instancesCount === 0) {
-        this.scene.remove(mesh);
+        this.parent.remove(mesh);
         mesh.destroy();
         this.orderedMeshes.splice(i, 1);
       }
@@ -631,9 +614,9 @@ export class UIPlaneRegistry {
     return state;
   }
 
-  private findInstanceIndexInMesh(mesh: UIGenericInstancedPlane, zIndex: number): number {
+  private findInstanceIndexInMesh(mesh: UIGenericInstancedPlane, depth: number): number {
     for (let i = 0; i < mesh.instancesCount; i++) {
-      if (mesh.getZIndexAt(i) > zIndex) {
+      if (mesh.getDepthAt(i) > depth) {
         return i;
       }
     }
@@ -667,25 +650,47 @@ export class UIPlaneRegistry {
 
   private syncSceneOrder(): void {
     this.orderedMeshes.sort((a, b) => {
-      const aZ = a.instancesCount > 0 ? a.getZIndexAt(0) : 0;
-      const bZ = b.instancesCount > 0 ? b.getZIndexAt(0) : 0;
+      const aZ = a.instancesCount > 0 ? a.getDepthAt(0) : 0;
+      const bZ = b.instancesCount > 0 ? b.getDepthAt(0) : 0;
       return aZ - bZ;
     });
 
     const objects = [...this.objectToDepth].sort((a, b) => a[1] - b[1]);
     let objectIndex = 0;
-    let renderOrder = 0;
+    let slot = 0;
 
     for (const mesh of this.orderedMeshes) {
-      const meshZ = mesh.instancesCount > 0 ? mesh.getZIndexAt(0) : 0;
+      const meshZ = mesh.instancesCount > 0 ? mesh.getDepthAt(0) : 0;
       while (objectIndex < objects.length && objects[objectIndex][1] < meshZ) {
-        objects[objectIndex++][0].renderOrder = renderOrder++;
+        this.objectToSlot.set(objects[objectIndex++][0], slot++);
       }
-      mesh.renderOrder = renderOrder++;
+      mesh.renderOrder = slot++;
     }
 
     while (objectIndex < objects.length) {
-      objects[objectIndex++][0].renderOrder = renderOrder++;
+      this.objectToSlot.set(objects[objectIndex++][0], slot++);
     }
+  }
+
+  /**
+   * Gives the renderables of an object renderOrders from its slot up to the next one, in the
+   * order of the scene graph, and its groups the group order of the planes
+   */
+  private applyObjectOrder(object: Object3D, slot: number): void {
+    let count = 0;
+    object.traverse((child) => {
+      if (isRenderable(child)) {
+        count++;
+      }
+    });
+    let index = 0;
+    const groupOrder = this.parent.renderOrder;
+    object.traverse((child) => {
+      if (isRenderable(child)) {
+        child.renderOrder = slot + index++ / count;
+      } else if ((child as Partial<Group>).isGroup === true) {
+        child.renderOrder = groupOrder;
+      }
+    });
   }
 }

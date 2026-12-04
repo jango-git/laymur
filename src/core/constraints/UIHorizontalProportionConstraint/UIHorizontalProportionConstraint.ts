@@ -4,11 +4,6 @@ import type { UIHorizontalProportionConstraintOptions } from "./UIHorizontalProp
 
 /** Maintains proportional width relationship (A.width * proportion = B.width) */
 export class UIHorizontalProportionConstraint extends UIProportionConstraint {
-  /**
-   * @param a First element
-   * @param b Second element
-   * @param options Proportion configuration
-   */
   constructor(
     a: UIPlaneElement,
     b: UIPlaneElement,

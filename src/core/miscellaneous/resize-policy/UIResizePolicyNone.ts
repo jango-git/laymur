@@ -1,7 +1,7 @@
 import { assertValidPositiveNumber } from "../asserts.js";
 import { UIResizePolicy } from "./UIResizePolicy.js";
 
-/** No scaling. Always returns 1. */
+/** One world unit per pixel */
 export class UIResizePolicyNone extends UIResizePolicy {
   public calculateScale(width: number, height: number): number {
     assertValidPositiveNumber(width, "UIResizePolicyNone.calculateScale.width");

@@ -1,8 +1,8 @@
 import type { IUniform, Material } from "three";
-import { ShaderMaterial, Vector3, Vector4 } from "three";
+import { Matrix4, ShaderMaterial, Vector3, Vector4 } from "three";
 
 import maskSource from "../../shaders/UIShapeMask.js";
-import type { CompilePatchState, CompileShader } from "../material-patch/materialPatch.js";
+import type { CompileShader } from "../material-patch/materialPatch.js";
 import { installCompilePatch, renameMain } from "../material-patch/materialPatch.js";
 import type { UIMask } from "./UIMask.js";
 import {
@@ -15,6 +15,7 @@ import {
 } from "./UIShapeMask.Internal.js";
 
 interface MaskUniforms {
+  laymurMaskLayerInverse: IUniform<Matrix4>;
   laymurMaskRow0: IUniform<Vector3>;
   laymurMaskRow1: IUniform<Vector3>;
   laymurMaskShape: IUniform<Vector4>;
@@ -23,19 +24,21 @@ interface MaskUniforms {
 
 /**
  * Patch state of a material, kept for the life of the material. The uniforms belong to the
- * material: three.js binds them once per compiled program, and reuses cached programs without
- * calling onBeforeCompile again.
+ * material, since three.js binds them once per compiled program and reuses cached programs
+ * without calling onBeforeCompile again.
  */
 interface MaterialState {
-  /** Patch updating the uniforms; null once removed, with the mask turned off */
+  /** Patch updating the uniforms, null once removed with the mask turned off */
   owner: UIMaskMaterialPatch | null;
   uniforms: MaskUniforms;
-  compile: CompilePatchState;
+  /** Patch of the shaders of the material, created once */
+  patch: (shader: CompileShader) => void;
 }
 
 const ORIGINAL_MAIN = "laymurMaskOriginalMain";
 
 const VERTEX_HEADER = /* glsl */ `
+uniform mat4 laymurMaskLayerInverse;
 uniform vec3 laymurMaskRow0;
 uniform vec3 laymurMaskRow1;
 varying vec2 laymurMaskLocal;
@@ -44,7 +47,10 @@ varying vec2 laymurMaskLocal;
 const VERTEX_FOOTER = /* glsl */ `
 void main() {
     laymurMaskOriginalMain();
-    vec3 laymurMaskPoint = vec3((modelMatrix * vec4(position, 1.0)).xy, 1.0);
+    vec3 laymurMaskPoint = vec3(
+        (laymurMaskLayerInverse * modelMatrix * vec4(position, 1.0)).xy,
+        1.0
+    );
     laymurMaskLocal = vec2(
         dot(laymurMaskRow0, laymurMaskPoint),
         dot(laymurMaskRow1, laymurMaskPoint)
@@ -65,7 +71,7 @@ void main() {
     if (laymurMaskMode > -0.5) {
         float laymurCoverage = laymurMaskCoverage(laymurMaskLocal, laymurMaskShape, laymurMaskMode);
         #ifdef OPAQUE
-            // Without blending the edge cannot fade, so it is cut in the middle
+            /* Without blending the edge cannot fade, so it is cut in the middle */
             if (laymurCoverage < 0.5) discard;
         #else
             if (laymurCoverage <= 0.0) discard;
@@ -85,6 +91,7 @@ const MATERIAL_STATES = new WeakMap<Material, MaterialState>();
 
 function createUniforms(): MaskUniforms {
   return {
+    laymurMaskLayerInverse: { value: new Matrix4() },
     laymurMaskRow0: { value: new Vector3() },
     laymurMaskRow1: { value: new Vector3() },
     laymurMaskShape: { value: new Vector4() },
@@ -118,26 +125,20 @@ function enableDerivatives(material: Material): void {
 }
 
 /**
- * Applies a UIShapeMask to three.js materials that laymur does not build itself, such as those of a
- * Spine skeleton or a custom object placed among the planes.
+ * Applies a UIShapeMask to three.js materials that laymur does not build itself, those of the
+ * objects of `UIObjectElement`.
  *
- * The patch wraps the main() functions of the shaders: the vertex shader computes the
- * mask-local position from the model matrix and the position attribute, the fragment shader
- * scales the output by the mask coverage (all of it for premultiplied alpha, alpha only
- * otherwise; opaque materials are cut at the middle of the edge). One {@link update} per
- * frame serves every material of the patch.
+ * The patch wraps the main() functions of the shaders. The vertex shader computes the
+ * mask-local position from the model matrix and the position attribute, taken back to layer
+ * coordinates by `UISceneWrapperView.contentInverse`, so it also works on a layer drawn into a
+ * scene of the user. The fragment shader scales the output by the mask coverage: all of it for
+ * premultiplied alpha, alpha only otherwise, and opaque materials are cut at the middle of the
+ * edge. One {@link update} per frame serves every material of the patch.
  *
- * A patched shader stays patched for the life of the material: {@link remove} only turns its
- * mask off, so nothing is recompiled. Not supported: RawShaderMaterial, GLSL3 shaders, and
- * GPU-side vertex transforms such as InstancedMesh, skinning or morphing, since the mask is
- * evaluated at the position attribute; Spine skeletons are deformed on the CPU and work.
- *
- * ```ts
- * const patch = new UIMaskMaterialPatch();
- * patch.apply(material);       // once per material, safe to repeat
- * patch.update(element.mask);  // every frame, before rendering
- * patch.destroy();             // turns the mask off on every material
- * ```
+ * A patched shader stays patched for the life of the material. {@link remove} only turns its
+ * mask off, so nothing is recompiled. GPU-side vertex transforms, such as InstancedMesh,
+ * skinning or morphing, are not followed, since the mask is evaluated at the position attribute.
+ * @internal
  */
 export class UIMaskMaterialPatch {
   private readonly materials = new Set<Material>();
@@ -146,41 +147,36 @@ export class UIMaskMaterialPatch {
 
   /**
    * Patches the material. Does nothing if this patch already patched it, unless its
-   * onBeforeCompile was replaced since, in which case the new one is wrapped as well.
-   * @param material Material whose shaders get the mask
-   * @throws If another patch owns the material, or the material is not supported
+   * onBeforeCompile was replaced since, in which case the new one runs before the patch.
+   * A material another patch owns moves over to this one, which writes its uniforms from then on.
+   * @throws If the material is not supported
    */
   public apply(material: Material): void {
     const subject = "UIMaskMaterialPatch.apply.material";
-    const state = MATERIAL_STATES.get(material);
-    if (state !== undefined && state.owner !== null && state.owner !== this) {
-      throw new Error(`${subject}: owned by another UIMaskMaterialPatch`);
+    let materialState = MATERIAL_STATES.get(material);
+    const previousOwner = materialState?.owner ?? null;
+    if (previousOwner !== null && previousOwner !== this) {
+      previousOwner.materials.delete(material);
     }
-
-    const uniforms = state?.uniforms ?? createUniforms();
-    const compile = installCompilePatch(
-      material,
-      state?.compile,
-      subject,
-      CACHE_KEY_SUFFIX,
-      (shader) => {
-        patchShader(shader, uniforms);
-      },
-    );
-    if (compile !== state?.compile) {
+    if (materialState === undefined) {
+      const uniforms = createUniforms();
+      materialState = {
+        owner: this,
+        uniforms,
+        patch: (shader): void => {
+          patchShader(shader, uniforms);
+        },
+      };
+      MATERIAL_STATES.set(material, materialState);
+    }
+    materialState.owner = this;
+    if (installCompilePatch(material, subject, CACHE_KEY_SUFFIX, materialState.patch)) {
       enableDerivatives(material);
-    }
-
-    if (state === undefined) {
-      MATERIAL_STATES.set(material, { owner: this, uniforms, compile });
-    } else {
-      state.compile = compile;
-      state.owner = this;
     }
 
     if (!this.materials.has(material)) {
       this.materials.add(material);
-      // The material gets the current mask on the next update
+      /* The material gets the current mask on the next update */
       this.appliedVersion = -1;
     }
   }
@@ -202,8 +198,8 @@ export class UIMaskMaterialPatch {
   }
 
   /**
-   * Writes the mask into the uniforms of every patched material; null turns masking off.
-   * Call it every frame before rendering: the mask follows its source.
+   * Writes the mask into the uniforms of every patched material. Null turns masking off. Call it
+   * every frame before rendering, so the mask follows its source.
    * @throws If the mask is not a UIShapeMask
    */
   public update(mask: UIMask | null): void {
@@ -221,6 +217,11 @@ export class UIMaskMaterialPatch {
 
     if (mask.program.name !== SHAPE_MASK_PROGRAM.name) {
       throw new Error(`UIMaskMaterialPatch.update.mask: only UIShapeMask is supported`);
+    }
+
+    const layerInverse = mask.layer.sceneWrapper.contentInverse;
+    for (const material of this.materials) {
+      this.resolveUniforms(material).laymurMaskLayerInverse.value = layerInverse;
     }
 
     mask.resolve();

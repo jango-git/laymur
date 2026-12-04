@@ -10,13 +10,9 @@ export interface UIGradientStop {
 
 /** Geometry of a linear gradient, in fractions of the filled box from its top left corner */
 export interface UILinearGradientOptions {
-  /** Horizontal position of the start */
   startX: number;
-  /** Vertical position of the start */
   startY: number;
-  /** Horizontal position of the end */
   endX: number;
-  /** Vertical position of the end */
   endY: number;
 }
 
@@ -25,9 +21,7 @@ export interface UILinearGradientOptions {
  * corner, the radii in fractions of its longer side.
  */
 export interface UIRadialGradientOptions {
-  /** Horizontal position of the center */
   centerX: number;
-  /** Vertical position of the center */
   centerY: number;
   /** Radius where offset 0 is */
   innerRadius: number;

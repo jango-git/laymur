@@ -10,20 +10,11 @@ export enum UIMode {
   INTERACTIVE_TRANSPARENT = 3,
 }
 
-/**
- * Checks if mode allows input events.
- * @param mode Mode to check
- * @returns True if interactive
- */
+/** True for INTERACTIVE and INTERACTIVE_TRANSPARENT */
 export function isUIModeInteractive(mode: UIMode): boolean {
   return mode === UIMode.INTERACTIVE || mode === UIMode.INTERACTIVE_TRANSPARENT;
 }
 
-/**
- * Checks if mode is rendered.
- * @param mode Mode to check
- * @returns True if visible
- */
 export function isUIModeVisible(mode: UIMode): boolean {
   return mode !== UIMode.HIDDEN;
 }

@@ -120,7 +120,7 @@ export class UIBehaviorBounce extends UIBehaviorModule<{ builtin: "Matrix4" }> {
 
       const velocityX = array[itemOffset + BUILTIN_OFFSET_VELOCITY_X];
       const velocityY = array[itemOffset + BUILTIN_OFFSET_VELOCITY_Y];
-      // Split into the parts across the line (normal * across) and along it
+      /* Split into the parts across the line (normal * across) and along it */
       const across = velocityX * normalX + velocityY * normalY;
       const alongX = velocityX - normalX * across;
       const alongY = velocityY - normalY * across;

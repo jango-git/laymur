@@ -15,7 +15,7 @@ export enum UITextDirection {
 
 /** Controls how text adapts to element size */
 export enum UITextResizeMode {
-  /** Break text into multiple lines when narrower than content*/
+  /** Break text into multiple lines when narrower than content */
   BREAK = 0,
   /** Scale text to fit fixed element size */
   SCALE = 1,
@@ -32,7 +32,6 @@ export enum UITextLineBox {
   FONT = 1,
 }
 
-/** Configuration options for UIText */
 export interface UITextOptions extends UIElementOptions {
   /** Multiplicative tint */
   color: UIColorConfig;

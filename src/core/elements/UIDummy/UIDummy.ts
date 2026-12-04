@@ -17,6 +17,8 @@ import type { UIPlaneElement } from "../../miscellaneous/shared.js";
 import { isUIModeInteractive, UIMode } from "../../miscellaneous/UIMode.js";
 import { UIPriority } from "../../miscellaneous/UIPriority.js";
 import type { UIInputWrapperView } from "../../wrappers/UIInputWrapper/UIInputWrapper.Internal.js";
+import { UIDrawOrder } from "../../wrappers/UIOrderWrapper/UIDrawOrder.js";
+import type { UIOrderWrapperView } from "../../wrappers/UIOrderWrapper/UIOrderWrapper.Internal.js";
 import { UIAnchor } from "../UIAnchor/UIAnchor.js";
 import type { UIDummyOptions, UIDummyPointerState, UIInputEventData } from "./UIDummy.Internal.js";
 import {
@@ -28,7 +30,7 @@ import {
 
 const TEMP_INPUT_TRANSFORM = new Matrix4();
 
-/** Rectangular area with dimensions but no rendering */
+/** Element with a size and pointer input that draws nothing */
 export class UIDummy extends UIAnchor implements UIPlaneElement {
   /** Shape defining interactive region in element-local space (0,0 = bottom-left, 1,1 = top-right) */
   public interactionArea: UIArea;
@@ -41,6 +43,8 @@ export class UIDummy extends UIAnchor implements UIPlaneElement {
 
   protected modeInternal: UIMode;
   protected readonly inputWrapper: UIInputWrapperView;
+  protected readonly orderWrapper: UIOrderWrapperView;
+  private readonly drawOrder: UIDrawOrder;
   private readonly catcherHandler: number;
   private readonly pointers = new Map<number, UIDummyPointerState>();
   private maskInternal: UIMask | null = null;
@@ -54,12 +58,6 @@ export class UIDummy extends UIAnchor implements UIPlaneElement {
   private readonly signalPointerClickedInternal = new Ferrsign1<UIInputEventData>();
   private readonly signalPointerDraggedInternal = new Ferrsign1<UIInputEventData>();
 
-  /**
-   * Creates a new UIDummy instance.
-   *
-   * @param layer - Layer containing this element
-   * @param options - Configuration options
-   */
   constructor(layer: UILayer, options?: Partial<UIDummyOptions>) {
     const w = options?.width ?? DUMMY_DEFAULT_WIDTH;
     const h = options?.height ?? DUMMY_DEFAULT_HEIGHT;
@@ -68,16 +66,17 @@ export class UIDummy extends UIAnchor implements UIPlaneElement {
     assertValidPositiveNumber(h, "UIDummy.constructor.height");
     const zIndex = options?.zIndex ?? DUMMY_DEFAULT_Z_INDEX;
     assertValidNumber(zIndex, "UIDummy.constructor.options.zIndex");
-
     super(layer, options);
 
     this.interactionArea = options?.interactionArea ?? new UIAreaRectangle(0, 0, 1, 1);
     this.modeInternal = options?.mode ?? DUMMY_DEFAULT_MODE;
     this.inputWrapper = this.layer.inputWrapper;
+    this.orderWrapper = this.layer.orderWrapper;
 
     this.wVariable = this.solverWrapper.createVariable(w, UIPriority.P6);
     this.hVariable = this.solverWrapper.createVariable(h, UIPriority.P6);
 
+    this.drawOrder = new UIDrawOrder(this.orderWrapper, zIndex);
     this.catcherHandler = this.inputWrapper.createInputCatcher(
       {
         catchPointerDown: this.catchPointerDown,
@@ -85,7 +84,7 @@ export class UIDummy extends UIAnchor implements UIPlaneElement {
         catchPointerUp: this.catchPointerUp,
         catchPointerCancel: this.catchPointerCancel,
       },
-      zIndex,
+      this.drawOrder.handler,
     );
 
     this.inputWrapper.setActive(this.catcherHandler, isUIModeInteractive(this.modeInternal));
@@ -134,45 +133,45 @@ export class UIDummy extends UIAnchor implements UIPlaneElement {
   }
 
   /**
-   * Rendering and input priority. Higher values on top; elements with equal values keep the
-   * order of creation, a later one on top.
+   * Rendering and input priority. Higher values are on top, and elements with equal values keep
+   * the order of creation, a later one on top.
    */
   public get zIndex(): number {
-    return this.inputWrapper.getZIndex(this.catcherHandler);
+    return this.drawOrder.zIndex;
   }
 
-  /** Mask clipping the element (input only, for an element that draws nothing); null for none */
+  /** Mask clipping the element, or null. Clips only input of an element that draws nothing. */
   public get mask(): UIMask | null {
     return this.maskInternal;
   }
 
   /**
-   * Signal fired when pointer is pressed over the element. An element that catches the press
-   * (any interactive mode but INTERACTIVE_TRANSPARENT) holds the pointer until it is released:
-   * then exactly one of `signalPointerClicked` and `signalPointerCancelled` follows.
+   * Signal fired when a pointer is pressed over the element. An element that catches the press
+   * (any interactive mode but INTERACTIVE_TRANSPARENT) holds the pointer until it is released,
+   * and then exactly one of `signalPointerClicked` and `signalPointerCancelled` follows.
    */
   public get signalPointerPressed(): FerrsignView1<UIInputEventData> {
     return this.signalPointerPressedInternal;
   }
 
-  /** Signal fired when pointer is moved */
+  /** Signal fired when a pointer moves over the element */
   public get signalPointerMoved(): FerrsignView1<UIInputEventData> {
     return this.signalPointerMovedInternal;
   }
 
-  /** Signal fired when pointer is released */
+  /** Signal fired when a pointer is released over the element */
   public get signalPointerReleased(): FerrsignView1<UIInputEventData> {
     return this.signalPointerReleasedInternal;
   }
 
-  /** Signal fired when pointer enters element */
+  /** Signal fired when a pointer enters the element */
   public get signalPointerEntered(): FerrsignView1<UIInputEventData> {
     return this.signalPointerEnteredInternal;
   }
 
   /**
-   * Signal fired when pointer leaves element. A released touch or pen and a cancelled pointer
-   * leave too; a released mouse stays over the element.
+   * Signal fired when a pointer leaves the element. A released touch or pen and a cancelled
+   * pointer leave too, while a released mouse stays over the element.
    */
   public get signalPointerLeft(): FerrsignView1<UIInputEventData> {
     return this.signalPointerLeftInternal;
@@ -197,54 +196,51 @@ export class UIDummy extends UIAnchor implements UIPlaneElement {
     return this.signalPointerCancelledInternal;
   }
 
-  /** Unique depth of the element among the elements of the layer, derived from `zIndex` */
-  protected get renderDepth(): number {
-    return this.inputWrapper.getDepth(this.catcherHandler);
+  /**
+   * Unique depth of the element among the elements of the layer, its rank in the draw order by
+   * `zIndex`
+   * @internal
+   */
+  public get renderDepth(): number {
+    return this.drawOrder.depth;
   }
 
-  /** Width in world units */
   public set width(value: number) {
     assertNotDestroyed(this, "element", "UIDummy.width");
     assertValidPositiveNumber(value, "UIDummy.width");
     this.solverWrapper.suggestVariableValue(this.wVariable, value);
   }
 
-  /** Height in world units */
   public set height(value: number) {
     assertNotDestroyed(this, "element", "UIDummy.height");
     assertValidPositiveNumber(value, "UIDummy.height");
     this.solverWrapper.suggestVariableValue(this.hVariable, value);
   }
 
-  /** X coordinate of right edge */
   public set oppositeX(value: number) {
     assertNotDestroyed(this, "element", "UIDummy.oppositeX");
     assertValidNumber(value, "UIDummy.oppositeX");
     this.x = value - this.width;
   }
 
-  /** Y coordinate of top edge */
   public set oppositeY(value: number) {
     assertNotDestroyed(this, "element", "UIDummy.oppositeY");
     assertValidNumber(value, "UIDummy.oppositeY");
     this.y = value - this.height;
   }
 
-  /** X coordinate of horizontal center */
   public set centerX(value: number) {
     assertNotDestroyed(this, "element", "UIDummy.centerX");
     assertValidNumber(value, "UIDummy.centerX");
     this.x = value - this.width / 2;
   }
 
-  /** Y coordinate of vertical center */
   public set centerY(value: number) {
     assertNotDestroyed(this, "element", "UIDummy.centerY");
     assertValidNumber(value, "UIDummy.centerY");
     this.y = value - this.height / 2;
   }
 
-  /** Controls visibility and interactivity */
   public set mode(value: UIMode) {
     assertNotDestroyed(this, "element", "UIDummy.mode");
     if (this.modeInternal !== value) {
@@ -257,20 +253,12 @@ export class UIDummy extends UIAnchor implements UIPlaneElement {
     }
   }
 
-  /**
-   * Rendering and input priority. Higher values on top; elements with equal values keep the
-   * order of creation, a later one on top.
-   */
   public set zIndex(value: number) {
     assertNotDestroyed(this, "element", "UIDummy.zIndex");
-    assertValidNumber(value, "UIDummy.zIndex");
-    this.inputWrapper.setZIndex(this.catcherHandler, value);
+    this.drawOrder.setZIndex(value, "UIDummy.zIndex");
   }
 
-  /**
-   * Mask clipping the element (input only, for an element that draws nothing); null for none
-   * @throws If the mask is destroyed or belongs to another layer
-   */
+  /** @throws If the mask is destroyed or belongs to another layer */
   public set mask(value: UIMask | null) {
     assertNotDestroyed(this, "element", "UIDummy.mask");
     if (value === this.maskInternal) {
@@ -286,7 +274,7 @@ export class UIDummy extends UIAnchor implements UIPlaneElement {
   }
 
   /**
-   * Transform of the full element rectangle as drawn: maps the unit square
+   * Transform of the full element rectangle as drawn. Maps the unit square
    * (0,0 = bottom-left, 1,1 = top-right) to layer coordinates.
    * @param includeMicro Whether to apply the micro transform, if the element has one
    * @param result Matrix to write into
@@ -336,7 +324,7 @@ export class UIDummy extends UIAnchor implements UIPlaneElement {
 
   /**
    * Micro transform the element is drawn with. Elements that have one override this, so that
-   * input and masks follow it; see {@link UIMicro.affectsInput}.
+   * input and masks follow it. See {@link UIMicro.affectsInput}.
    */
   protected getMicro(): UIMicro | undefined {
     return undefined;
@@ -346,14 +334,24 @@ export class UIDummy extends UIAnchor implements UIPlaneElement {
     return [...super.getSolverVariables(), this.wVariable, this.hVariable];
   }
 
+  protected assertValidMask(mask: UIMask, subject: string): void {
+    if (mask.destroyed) {
+      throw new Error(`${subject}: mask is destroyed`);
+    }
+    if (mask.layer !== this.layer) {
+      throw new Error(`${subject}: mask belongs to another layer`);
+    }
+  }
+
   protected override destroyInternal(): void {
-    // A press held by the element still ends with a cancel, and its pointers leave it
+    /* A press held by the element still ends with a cancel, and its pointers leave it */
     this.dropPointers();
     this.maskInternal?.detach(this);
     this.maskInternal = null;
     this.solverWrapper.removeVariable(this.hVariable);
     this.solverWrapper.removeVariable(this.wVariable);
     this.inputWrapper.destroyInputCatcher(this.catcherHandler);
+    this.drawOrder.destroy();
     super.destroyInternal();
   }
 
@@ -376,7 +374,7 @@ export class UIDummy extends UIAnchor implements UIPlaneElement {
     return this.catches(state);
   };
 
-  /** A mouse stays over the element after the release; a touch or a pen leaves it */
+  /** A mouse stays over the element after the release, while a touch or a pen leaves it */
   protected readonly catchPointerUp = (
     x: number,
     y: number,
@@ -403,8 +401,8 @@ export class UIDummy extends UIAnchor implements UIPlaneElement {
   };
 
   /**
-   * Updates what the element knows of a pointer: fires the signal of the event if the pointer
-   * is over the element, then entered or left if that changed.
+   * Updates what the element knows of a pointer. Fires the signal of the event if the pointer is
+   * over the element, then entered or left if that changed.
    */
   private trackPointer(
     x: number,
@@ -440,7 +438,7 @@ export class UIDummy extends UIAnchor implements UIPlaneElement {
   }
 
   /**
-   * Ends a pointer: a press on the element ends as a click or as cancelled, and the pointer
+   * Ends a pointer. A press on the element ends as a click or as cancelled, and the pointer
    * leaves. The pointer is forgotten, so that a touch, which never comes back with the same
    * identifier, does not stay over the element.
    */
@@ -478,7 +476,7 @@ export class UIDummy extends UIAnchor implements UIPlaneElement {
     }
   }
 
-  /** Whether the event stops at the element: catchers below do not get it */
+  /** Whether the event stops at the element, so catchers below do not get it */
   private catches(state: UIDummyPointerState): boolean {
     return state.inside && this.modeInternal !== UIMode.INTERACTIVE_TRANSPARENT;
   }
@@ -516,7 +514,7 @@ export class UIDummy extends UIAnchor implements UIPlaneElement {
     const axisYx = e[4];
     const axisYy = e[5];
     const determinant = axisXx * axisYy - axisYx * axisXy;
-    // Scaled to nothing: the element is not on screen
+    /* Scaled to zero area, so the element is not on screen */
     if (Math.abs(determinant) < Number.EPSILON) {
       return false;
     }
@@ -527,14 +525,5 @@ export class UIDummy extends UIAnchor implements UIPlaneElement {
       (deltaX * axisYy - axisYx * deltaY) / determinant,
       (axisXx * deltaY - deltaX * axisXy) / determinant,
     );
-  }
-
-  private assertValidMask(mask: UIMask, subject: string): void {
-    if (mask.destroyed) {
-      throw new Error(`${subject}: mask is destroyed`);
-    }
-    if (mask.layer !== this.layer) {
-      throw new Error(`${subject}: mask belongs to another layer`);
-    }
   }
 }

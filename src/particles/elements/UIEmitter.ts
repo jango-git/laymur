@@ -1,10 +1,10 @@
 import type { FerrsignView2 } from "ferrsign";
 import { Ferrsign2 } from "ferrsign";
-import type { WebGLRenderer } from "three";
 import { Vector2 } from "three";
 
 import { UIAnchor } from "../../core/elements/UIAnchor/UIAnchor.js";
 import type { UIBlendMode, UILayer } from "../../core/index.js";
+import { UILayerFrameListener } from "../../core/layers/UILayer/UILayerFrameListener.js";
 import {
   assertNotDestroyed,
   assertValidNonNegativeNumber,
@@ -15,6 +15,7 @@ import type { GLProperty, GLTypeInfo } from "../../core/miscellaneous/generic-pl
 import { resolveGLSLTypeInfo } from "../../core/miscellaneous/generic-plane/shared.js";
 import { blendModeToFactor } from "../../core/miscellaneous/UIBlendMode.js";
 import { isUIModeVisible } from "../../core/miscellaneous/UIMode.js";
+import { UIDrawOrder } from "../../core/wrappers/UIOrderWrapper/UIDrawOrder.js";
 import type { UIBehaviorModule } from "../behaviorModules/UIBehaviorModule.js";
 import {
   assignRenderingRandomValues,
@@ -63,7 +64,6 @@ import {
   EMITTER_DEFAULT_Z_INDEX,
   EMITTER_SHADER_SALT,
   EMITTER_SPAWN_SALT_BASE,
-  ignoreInput,
   UIEmitterSpace,
 } from "./UIEmitter.Internal.js";
 import { UIEmissionSchedule } from "./UIEmitter.Schedule.js";
@@ -81,18 +81,19 @@ const SHADER_RANDOM_SLOTS = [
 }));
 
 /**
- * Particle emitter element.
+ * Particle emitter element. Spawn modules initialize new particles, behavior modules update them
+ * and rendering modules draw them.
  *
- * Spawns, updates, and renders particles using modular spawn/behavior/rendering pipeline. Each
- * frame ages the particles and removes the dead ones, spawns the particles due, runs the behavior
- * modules and moves the particles along their velocity.
+ * Each frame ages the particles and removes the dead ones, spawns the particles due, runs the
+ * behavior modules and moves the particles along their velocity.
  */
 export class UIEmitter extends UIAnchor {
   /** Whether to call destroy() on all modules when emitter is destroyed */
   public automaticallyDestroyModules: boolean;
 
   private readonly mesh: UIInstancedParticle;
-  private readonly catcherHandler: number;
+  private readonly drawOrder: UIDrawOrder;
+  private readonly frameListener: UILayerFrameListener;
 
   private readonly emission = new UIEmissionSchedule();
   /** Path of the emitter over the current frame, along which emission places particles */
@@ -108,22 +109,23 @@ export class UIEmitter extends UIAnchor {
   private spaceInternal: UIEmitterSpace;
   private maxDeltaTimeInternal: number;
   private seedInternal: number;
-  /** Particles spawned since the seed was set; picks the seed of the next particle */
+  /** Particles spawned since the seed was set, which picks the seed of the next particle */
   private spawnedCount = 0;
   /** Whether the last frame showed particles, so that the frame clearing them is drawn too */
   private particlesShown = false;
   /** Emitter position at the end of the last frame, where the emission of this frame starts */
   private previousX: number;
   private previousY: number;
-  /** Whether `play` was called since the last frame: its emission starts at the current position */
+  /**
+   * Whether `play` was called since the last frame, so its emission starts at the current
+   * position
+   */
   private emissionStarted = false;
 
   /**
-   * @param layer - Layer containing this emitter
-   * @param spawnSequence - Modules that initialize new particles
-   * @param behaviorSequence - Modules that update particles each frame
-   * @param renderingSequence - Modules that control particle appearance
-   * @param options - Configuration options
+   * @param spawnSequence - Modules that initialize new particles, run in order
+   * @param behaviorSequence - Modules that update particles each frame, run in order
+   * @param renderingSequence - Modules whose colors are multiplied
    */
   constructor(
     layer: UILayer,
@@ -132,17 +134,21 @@ export class UIEmitter extends UIAnchor {
     private readonly renderingSequence: readonly UIRenderingModule[],
     options: Partial<UIEmitterOptions> = {},
   ) {
+    const zIndex = options.zIndex ?? EMITTER_DEFAULT_Z_INDEX;
+    assertValidNumber(zIndex, "UIEmitter.constructor.options.zIndex");
     super(layer, options);
 
     const collectedProperties: Record<string, GLTypeInfo> = {
       builtin: resolveGLSLTypeInfo("Matrix4"),
-      // 0, 1   positionX, positionY
-      // 2, 3   velocityX, velocityY
-      // 4, 5   scaleX, scaleY
-      // 6, 7   rotation, torque
-      // 8, 9   lifetime, age
-      // 10-14  random values A-E for shaders
-      // 15     seed, read by shaders as random value F
+      /*
+       * 0, 1   position x, y
+       * 2, 3   velocity x, y
+       * 4, 5   scale x, y
+       * 6, 7   rotation, torque
+       * 8, 9   lifetime, age
+       * 10-14  random values A-E for shaders
+       * 15     seed, read by shaders as random value F
+       */
     };
     collectProperties(collectedProperties, spawnSequence, "UIEmitter.constructor.spawnSequence");
     collectProperties(
@@ -173,34 +179,29 @@ export class UIEmitter extends UIAnchor {
       "UIEmitter.constructor.renderingSequence",
     );
 
-    const zIndex = options.zIndex ?? EMITTER_DEFAULT_Z_INDEX;
-    assertValidNumber(zIndex, "UIEmitter.constructor.options.zIndex");
-    this.catcherHandler = this.layer.inputWrapper.createInputCatcher(
-      {
-        catchPointerDown: ignoreInput,
-        catchPointerMove: ignoreInput,
-        catchPointerUp: ignoreInput,
-        catchPointerCancel: ignoreInput,
-      },
-      zIndex,
-    );
+    this.drawOrder = new UIDrawOrder(this.layer.orderWrapper, zIndex);
 
     this.mesh = new UIInstancedParticle(
       renderingSources,
       collectedUniforms,
       collectedProperties,
-      this.layer.sceneWrapper.colorOutput,
+      this.layer.sceneWrapper.planeOutput,
       options.expectedCapacity ?? EMITTER_DEFAULT_EXPECTED_CAPACITY,
       options.capacityStep ?? EMITTER_DEFAULT_CAPACITY_STEP,
     );
 
-    this.layer.signalRendering.on(this.onRendering);
-    this.layer.signalSynchronizing.on(this.onSynchronizing);
-    this.layer.signalCompiling.on(this.onCompiling);
-    this.layer.sceneWrapper.insertOrderedObject(
-      this.mesh,
-      this.layer.inputWrapper.getDepth(this.catcherHandler),
-    );
+    this.frameListener = new UILayerFrameListener(this.layer, {
+      update: (deltaTime): void => {
+        this.simulate(Math.min(deltaTime, this.maxDeltaTimeInternal));
+      },
+      synchronize: (): void => {
+        this.synchronize();
+      },
+      compile: (): void => {
+        this.updateDepth();
+      },
+    });
+    this.layer.sceneWrapper.insertOrderedObject(this.mesh, this.renderDepth);
 
     this.automaticallyDestroyModules =
       options.automaticallyDestroyModules ?? EMITTER_DEFAULT_AUTOMATICALLY_DESTROY_MODULES;
@@ -228,7 +229,7 @@ export class UIEmitter extends UIAnchor {
     return this.seedInternal;
   }
 
-  /** Longest frame step in seconds; longer frames are clamped */
+  /** Longest frame step in seconds. Longer frames are clamped. */
   public get maxDeltaTime(): number {
     return this.maxDeltaTimeInternal;
   }
@@ -249,16 +250,25 @@ export class UIEmitter extends UIAnchor {
   }
 
   /**
-   * Rendering order among the elements of the layer. Higher values on top; elements with equal
-   * values keep the order of creation, a later one on top.
+   * Rendering order among the elements of the layer. Higher values are on top, and elements with
+   * equal values keep the order of creation, a later one on top.
    */
   public get zIndex(): number {
-    return this.layer.inputWrapper.getZIndex(this.catcherHandler);
+    return this.drawOrder.zIndex;
   }
 
   /**
-   * Layer point particle positions are relative to: the emitter in LOCAL space, where live
-   * particles move with it, the layer origin in WORLD space
+   * Unique depth of the emitter among the elements of the layer, its rank in the draw order by
+   * `zIndex`
+   * @internal
+   */
+  public get renderDepth(): number {
+    return this.drawOrder.depth;
+  }
+
+  /**
+   * Layer point that particle positions are relative to. It is the emitter in LOCAL space and the
+   * layer origin in WORLD space.
    */
   private get originX(): number {
     return this.spaceInternal === UIEmitterSpace.WORLD ? 0 : this.x;
@@ -308,7 +318,7 @@ export class UIEmitter extends UIAnchor {
     builtin.needsUpdate = true;
   }
 
-  /** Longest frame step in seconds; longer frames are clamped */
+  /** Longest frame step in seconds. Longer frames are clamped. */
   public set maxDeltaTime(value: number) {
     assertNotDestroyed(this, "element", "UIEmitter.maxDeltaTime");
     assertValidPositiveNumber(value, "UIEmitter.maxDeltaTime");
@@ -316,7 +326,7 @@ export class UIEmitter extends UIAnchor {
   }
 
   /**
-   * Sets the seed and restarts its sequence: the next particles repeat those spawned after the
+   * Sets the seed and restarts its sequence, so the next particles repeat those spawned after the
    * same seed was set before
    */
   public set seed(value: number) {
@@ -327,13 +337,12 @@ export class UIEmitter extends UIAnchor {
   }
 
   /**
-   * Rendering order among the elements of the layer. Higher values on top; elements with equal
-   * values keep the order of creation, a later one on top.
+   * Rendering order among the elements of the layer. Higher values are on top, and elements with
+   * equal values keep the order of creation, a later one on top.
    */
   public set zIndex(value: number) {
     assertNotDestroyed(this, "element", "UIEmitter.zIndex");
-    assertValidNumber(value, "UIEmitter.zIndex");
-    this.layer.inputWrapper.setZIndex(this.catcherHandler, value);
+    this.drawOrder.setZIndex(value, "UIEmitter.zIndex");
   }
 
   /**
@@ -377,7 +386,7 @@ export class UIEmitter extends UIAnchor {
    * its particles in full from the first frame. The emitter stays where it is meanwhile.
    *
    * @param duration - Seconds to simulate
-   * @param step - Simulation step in seconds; the last step is shorter if needed
+   * @param step - Simulation step in seconds, 1/30 by default. The last step is shorter if needed.
    */
   public prewarm(duration: number, step = EMITTER_DEFAULT_PREWARM_STEP): void {
     assertNotDestroyed(this, "element", "UIEmitter.prewarm");
@@ -408,20 +417,18 @@ export class UIEmitter extends UIAnchor {
     this.emissionStarted = true;
   }
 
-  /** Stops particle emission; live particles play out */
+  /** Stops particle emission. Live particles play out. */
   public stop(): void {
     assertNotDestroyed(this, "element", "UIEmitter.stop");
     this.emission.stop();
   }
 
-  /** Frees the particles and the input catcher, optionally destroys modules */
+  /** Frees the particles and the draw order entry, optionally destroys modules */
   protected override destroyInternal(): void {
-    this.layer.signalRendering.off(this.onRendering);
-    this.layer.signalSynchronizing.off(this.onSynchronizing);
-    this.layer.signalCompiling.off(this.onCompiling);
+    this.frameListener.destroy();
     this.layer.sceneWrapper.removeOrderedObject(this.mesh);
     this.mesh.destroy();
-    this.layer.inputWrapper.destroyInputCatcher(this.catcherHandler);
+    this.drawOrder.destroy();
 
     if (this.automaticallyDestroyModules) {
       for (const module of this.spawnSequence) {
@@ -449,8 +456,8 @@ export class UIEmitter extends UIAnchor {
 
   /**
    * Spawns particles at moments `firstMoment + k * interval` seconds from the start of a frame.
-   * Spawn modules write a particle relative to the emitter; it is then placed at the point of the
-   * path at its moment and aged by the rest of the frame.
+   * Spawn modules write a particle relative to the emitter, and it is then placed at the point of
+   * the path at its moment and aged by the rest of the frame.
    */
   private spawnParticles(
     count: number,
@@ -461,7 +468,7 @@ export class UIEmitter extends UIAnchor {
     const instanceBegin = this.mesh.instanceCount;
     this.mesh.createInstances(count);
     const instanceEnd = this.mesh.instanceCount;
-    // A slot may hold a dead particle's values.
+    /* A slot may hold the values of a dead particle */
     this.mesh.resetInstances(instanceBegin, instanceEnd);
 
     const { array, itemSize } = this.mesh.propertyBuffers.builtin;
@@ -495,15 +502,17 @@ export class UIEmitter extends UIAnchor {
 
     for (let i = instanceBegin; i < instanceEnd; i++) {
       const itemOffset = i * itemSize;
-      // Rounding can put the last moment just past the frame, and the age below 0.
+      /* Rounding can put the last moment just past the frame, and the age below 0 */
       const moment = Math.min(firstMoment + (i - instanceBegin) * interval, frameTime);
 
       const t = frameTime > 0 ? moment / frameTime : 1;
       array[itemOffset + BUILTIN_OFFSET_POSITION_X] += fromX + (toX - fromX) * t - originX;
       array[itemOffset + BUILTIN_OFFSET_POSITION_Y] += fromY + (toY - fromY) * t - originY;
 
-      // Moved back by its moment, the particle is advanced by the whole frame with the live
-      // ones and ends it at p + v * (frameTime - moment), with that age.
+      /*
+       * Moved back by its moment, the particle is advanced by the whole frame with the live ones
+       * and ends it at p + v * (frameTime - moment), with that age.
+       */
       advanceParticle(array, itemOffset, -moment);
       array[itemOffset + BUILTIN_OFFSET_AGE] = frameTime - moment;
     }
@@ -530,7 +539,7 @@ export class UIEmitter extends UIAnchor {
     path.time = deltaTime;
     path.toX = x;
     path.toY = y;
-    // In LOCAL space live particles move with the emitter, so its path is not traced.
+    /* In LOCAL space live particles move with the emitter, so its path is not traced */
     if (started || this.spaceInternal === UIEmitterSpace.LOCAL) {
       path.fromX = x;
       path.fromY = y;
@@ -549,7 +558,7 @@ export class UIEmitter extends UIAnchor {
     positions.length = 0;
     this.mesh.removeDeadParticles(this.collectDeadParticle);
 
-    // After the removal: a callback may spawn particles, which would disturb it.
+    /* Emitted after the removal, since a callback may spawn particles */
     for (let i = 0; i < positions.length; i += 2) {
       this.signalParticleDiedInternal.emit(positions[i], positions[i + 1]);
     }
@@ -603,12 +612,8 @@ export class UIEmitter extends UIAnchor {
     builtin.needsUpdate = true;
   }
 
-  private readonly onRendering = (renderer: WebGLRenderer, rawDeltaTime: number): void => {
-    this.simulate(Math.min(rawDeltaTime, this.maxDeltaTimeInternal));
-  };
-
   /** Places the particles and uploads them once the frame has changed everything it changes */
-  private readonly onSynchronizing = (): void => {
+  private synchronize(): void {
     this.updateDepth();
 
     const particlesShown = this.mesh.instanceCount > 0 && this.mesh.visible;
@@ -622,20 +627,20 @@ export class UIEmitter extends UIAnchor {
     }
 
     this.mesh.setOrigin(this.originX, this.originY);
-    // The only upload of a frame: bursts and prewarm between frames are drawn by the next one.
+    /* The only upload of a frame. Bursts and prewarm between frames are drawn by the next one. */
     this.mesh.limitUploadToLiveInstances();
-  };
+  }
 
-  /** Places the particles at the current depth before the programs are built */
-  private readonly onCompiling = (): void => {
-    this.updateDepth();
-  };
-
-  /** Moves the particles to the depth of the emitter among the elements of the layer */
+  /**
+   * Moves the particles to the depth of the emitter among the elements of the layer, in the draw
+   * order and in space, so that an object drawn before them with depth does not hide them
+   */
   private updateDepth(): void {
-    this.layer.sceneWrapper.setOrderedObjectDepth(
-      this.mesh,
-      this.layer.inputWrapper.getDepth(this.catcherHandler),
-    );
+    const depth = this.renderDepth;
+    this.layer.sceneWrapper.setOrderedObjectDepth(this.mesh, depth);
+    if (this.mesh.position.z !== depth) {
+      this.mesh.position.z = depth;
+      this.mesh.updateMatrix();
+    }
   }
 }

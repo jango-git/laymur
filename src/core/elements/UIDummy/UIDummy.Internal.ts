@@ -4,30 +4,26 @@ import { UIMode } from "../../miscellaneous/UIMode.js";
 import type { UIAnchorOptions } from "../UIAnchor/UIAnchor.Internal.js";
 import type { UIDummy } from "./UIDummy.js";
 
-/** Input event data */
+/** Pointer event of an element, in layer coordinates */
 export interface UIInputEventData {
-  /** X coordinate */
   x: number;
-  /** Y coordinate */
   y: number;
-  /** Pointer identifier */
   identifier: number;
   /** Element that emitted the event */
   element: UIDummy;
 }
 
-/** What an element knows of a pointer: kept while it is over the element or pressed on it */
+/** What an element knows of a pointer, kept while it is over the element or pressed on it */
 export interface UIDummyPointerState {
   /** Last position, for signals of a cancel, which comes with none */
   x: number;
   y: number;
   /** Over the element as of the last event */
   inside: boolean;
-  /** Pressed on the element and not released yet: the element holds the pointer */
+  /** Pressed on the element and not released yet, so the element holds the pointer */
   pressed: boolean;
 }
 
-/** Configuration options for UIDummy */
 export interface UIDummyOptions extends UIAnchorOptions {
   /** Width in world units */
   width: number;

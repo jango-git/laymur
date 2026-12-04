@@ -5,21 +5,16 @@ import { assertValidConstraintExpressions } from "./constraintAsserts.js";
 import type { UISingleParameterConstraintOptions } from "./UISingleParameterConstraint/UISingleParameterConstraint.Internal.js";
 import { UISingleParameterConstraint } from "./UISingleParameterConstraint/UISingleParameterConstraint.js";
 
-/** Constraint with custom LHS and RHS expressions */
+/**
+ * Constraint `lhs relation rhs` between arbitrary expressions. The constraint copies the
+ * expressions, so later changes to them take effect only through `setLHS` and `setRHS`.
+ */
 export class UICustomConstraint extends UISingleParameterConstraint {
-  /** Solver constraint descriptor */
   protected override readonly constraint: number;
-  /** Left-hand side expression */
   private lhsInternal: UIExpression;
-  /** Right-hand side expression */
   private rhsInternal: UIExpression;
 
-  /**
-   * @param layer Layer containing this constraint
-   * @param lhs Left-hand side expression
-   * @param rhs Right-hand side expression
-   * @param options Constraint configuration
-   */
+  /** @param layer Layer whose solver variables the expressions use */
   constructor(
     layer: UILayer,
     lhs: UIExpression,
@@ -54,14 +49,12 @@ export class UICustomConstraint extends UISingleParameterConstraint {
     return this.rhsInternal;
   }
 
-  /** Updates left-hand side expression */
   public setLHS(value: UIExpression): void {
     assertNotDestroyed(this, "constraint", "UICustomConstraint.setLHS");
     this.lhsInternal = value;
     this.solverWrapper.setConstraintLHS(this.constraint, this.lhsInternal);
   }
 
-  /** Updates right-hand side expression */
   public setRHS(value: UIExpression): void {
     assertNotDestroyed(this, "constraint", "UICustomConstraint.setRHS");
     this.rhsInternal = value;

@@ -6,8 +6,14 @@ import { assertValidNonNegativeInteger } from "../miscellaneous/miscellaneous.js
 import type { UIEmitterPlayOptions } from "./UIEmitter.Internal.js";
 
 /**
- * Receives the particles due within a frame: `count` of them, at `firstMoment + k * interval`
- * seconds from the frame start
+ * Rounding error allowed when counting due particles, so a particle due exactly at the end of a
+ * frame is not lost to frame times that do not sum exactly
+ */
+const ACCUMULATOR_TOLERANCE = 1e-9;
+
+/**
+ * Receives the `count` particles due within a frame, at `firstMoment + k * interval` seconds from
+ * the frame start
  */
 export type UIEmissionSpawn = (count: number, firstMoment: number, interval: number) => void;
 
@@ -36,7 +42,7 @@ export class UIEmissionSchedule {
     assertValidNonNegativeNumber(rate, "UIEmitter.play.rate");
     this.ratePerDistance = options.ratePerDistance ?? 0;
     assertValidNonNegativeNumber(this.ratePerDistance, "UIEmitter.play.options.ratePerDistance");
-    // Infinite unless given: endless emission, a single burst
+    /* An infinite duration emits endlessly, an infinite burst interval gives a single burst */
     this.duration = options.duration ?? Infinity;
     if (process.env.NODE_ENV !== "production" && options.duration !== undefined) {
       assertValidNonNegativeNumber(options.duration, "UIEmitter.play.options.duration");
@@ -79,15 +85,15 @@ export class UIEmissionSchedule {
     }
 
     if (emittingTime > 0) {
-      // The emitter is taken to move at a constant speed within the frame.
+      /* The emitter is taken to move at a constant speed within the frame */
       const added =
         this.rate * emittingTime + (this.ratePerDistance * distance * emittingTime) / deltaTime;
       const accumulatorBefore = this.accumulator;
       this.accumulator += added;
 
-      const count = Math.floor(this.accumulator);
+      const count = Math.floor(this.accumulator + ACCUMULATOR_TOLERANCE);
       if (count > 0) {
-        // The k-th particle of the frame, from 0, is due once the accumulator reaches k + 1.
+        /* The k-th particle of the frame, from 0, is due once the accumulator reaches k + 1 */
         const interval = emittingTime / added;
         spawn(count, (1 - accumulatorBefore) * interval, interval);
         this.accumulator -= count;

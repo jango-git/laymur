@@ -4,8 +4,6 @@ import { UIArea } from "./UIArea.js";
 /** Rectangular interaction area */
 export class UIAreaRectangle extends UIArea {
   /**
-   * Creates rectangular area.
-   *
    * @param x - X position in normalized coordinates (0 to 1)
    * @param y - Y position in normalized coordinates (0 to 1)
    * @param width - Width in normalized coordinates (0 to 1)

@@ -11,111 +11,84 @@ export class UIInsets {
   private tInternal = INSETS_DEFAULT_VALUE;
   private bInternal = INSETS_DEFAULT_VALUE;
 
-  private dirtyInternal = false;
   private versionInternal = 0;
 
-  /**
-   * Creates UIInsets instance.
-   *
-   * @param config - Insets configuration
-   */
   constructor(config?: UIInsetsConfig) {
     this.set(config);
   }
 
-  /** Left inset */
   public get left(): number {
     return this.lInternal;
   }
 
-  /** Right inset */
   public get right(): number {
     return this.rInternal;
   }
 
-  /** Top inset */
   public get top(): number {
     return this.tInternal;
   }
 
-  /** Bottom inset */
   public get bottom(): number {
     return this.bInternal;
   }
 
-  /** Bumped by every change of a value, to compare with a value seen before */
+  /** Grows with every change, to compare with a value seen before */
   public get version(): number {
     return this.versionInternal;
   }
 
-  /** @internal */
-  public get dirty(): boolean {
-    return this.dirtyInternal;
-  }
-
-  /** Left inset */
   public set left(value: number) {
     assertValidNonNegativeNumber(value, "UIInsets.left");
     if (this.lInternal !== value) {
       this.lInternal = value;
-      this.dirtyInternal = true;
       this.versionInternal++;
     }
   }
 
-  /** Right inset */
   public set right(value: number) {
     assertValidNonNegativeNumber(value, "UIInsets.right");
     if (this.rInternal !== value) {
       this.rInternal = value;
-      this.dirtyInternal = true;
       this.versionInternal++;
     }
   }
 
-  /** Top inset */
   public set top(value: number) {
     assertValidNonNegativeNumber(value, "UIInsets.top");
     if (this.tInternal !== value) {
       this.tInternal = value;
-      this.dirtyInternal = true;
       this.versionInternal++;
     }
   }
 
-  /** Bottom inset */
   public set bottom(value: number) {
     assertValidNonNegativeNumber(value, "UIInsets.bottom");
     if (this.bInternal !== value) {
       this.bInternal = value;
-      this.dirtyInternal = true;
       this.versionInternal++;
     }
   }
 
-  /** Sets left and right to same value */
   public setHorizontal(value: number): void {
     assertValidNonNegativeNumber(value, "UIInsets.setHorizontal.value");
     if (this.lInternal !== value || this.rInternal !== value) {
       this.lInternal = value;
       this.rInternal = value;
-      this.dirtyInternal = true;
       this.versionInternal++;
     }
   }
 
-  /** Sets top and bottom to same value */
   public setVertical(value: number): void {
     assertValidNonNegativeNumber(value, "UIInsets.setVertical.value");
     if (this.tInternal !== value || this.bInternal !== value) {
       this.tInternal = value;
       this.bInternal = value;
-      this.dirtyInternal = true;
       this.versionInternal++;
     }
   }
 
-  /** Sets all sides to same value */
+  /** Sets every side to the value */
   public setUnified(value: number): void {
     assertValidNonNegativeNumber(value, "UIInsets.setUnified.value");
     if (
@@ -128,12 +101,11 @@ export class UIInsets {
       this.rInternal = value;
       this.tInternal = value;
       this.bInternal = value;
-      this.dirtyInternal = true;
       this.versionInternal++;
     }
   }
 
-  /** Sets insets */
+  /** Undefined sets every side to 0 */
   public set(config?: UIInsetsConfig): void {
     const lOld = this.lInternal;
     const rOld = this.rInternal;
@@ -205,7 +177,6 @@ export class UIInsets {
       this.tInternal !== tOld ||
       this.bInternal !== bOld
     ) {
-      this.dirtyInternal = true;
       this.versionInternal++;
     }
   }
@@ -226,7 +197,6 @@ export class UIInsets {
       this.rInternal = vector.y;
       this.tInternal = vector.z;
       this.bInternal = vector.w;
-      this.dirtyInternal = true;
       this.versionInternal++;
     }
   }
@@ -236,12 +206,10 @@ export class UIInsets {
     return result.set(this.lInternal, this.rInternal, this.tInternal, this.bInternal);
   }
 
-  /** Resets all sides to 0 */
   public reset(): void {
     this.setUnified(0);
   }
 
-  /** Copies from another instance */
   public copy(other: UIInsets): void {
     if (
       this.lInternal !== other.lInternal ||
@@ -253,13 +221,7 @@ export class UIInsets {
       this.rInternal = other.rInternal;
       this.tInternal = other.tInternal;
       this.bInternal = other.bInternal;
-      this.dirtyInternal = true;
       this.versionInternal++;
     }
-  }
-
-  /** @internal */
-  public setDirtyFalse(): void {
-    this.dirtyInternal = false;
   }
 }

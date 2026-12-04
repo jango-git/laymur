@@ -11,37 +11,40 @@ import {
 
 /** Coordinate space of particle positions */
 export enum UIEmitterSpace {
-  /** Relative to the emitter: live particles move with it */
+  /** Relative to the emitter, so live particles move with it */
   LOCAL = 0,
-  /** Layer coordinates: a particle stays where it was spawned when the emitter moves */
+  /** Layer coordinates, so a particle stays where it was spawned when the emitter moves */
   WORLD = 1,
 }
 
-/** Configuration options for UIEmitter */
 export interface UIEmitterOptions extends UIAnchorOptions {
-  /** Whether the particles are drawn */
+  /** Whether the particles are drawn, VISIBLE by default */
   mode: UIEmitterMode;
-  /** Color blending of the particles with what is drawn under them */
+  /** Color blending of the particles with what is drawn under them, NORMAL by default */
   blendMode: UIBlendMode;
-  /** Rendering order among the elements of the layer, see UIEmitter.zIndex */
+  /** Rendering order among the elements of the layer, 0 by default, see UIEmitter.zIndex */
   zIndex: number;
   /**
    * Coordinate space of particle positions, and of the points behavior modules take, such as a
-   * gravity center. Spawn modules always write positions relative to the emitter.
+   * gravity center. Spawn modules always write positions relative to the emitter. LOCAL by
+   * default.
    */
   space: UIEmitterSpace;
-  /** Number of particles to allocate for up front; a hint, not a limit */
+  /** Number of particles to allocate up front, 32 by default. A hint, not a limit. */
   expectedCapacity: number;
-  /** Capacity is kept a multiple of this; the buffers double when they grow */
+  /** Capacity is kept a multiple of this, 32 by default. The buffers double when they grow. */
   capacityStep: number;
-  /** Longest frame step in seconds; longer frames, such as after a hidden tab, are clamped */
+  /**
+   * Longest frame step in seconds, 0.1 by default. Longer frames, such as after a hidden tab, are
+   * clamped.
+   */
   maxDeltaTime: number;
   /**
    * Seed of the random values, a non-negative integer. Emitters with one seed and one sequence
    * of spawns produce the same particles. Random by default.
    */
   seed: number;
-  /** Whether to call destroy() on all modules when the emitter is destroyed */
+  /** Whether to call destroy() on all modules when the emitter is destroyed, true by default */
   automaticallyDestroyModules: boolean;
 }
 
@@ -67,10 +70,6 @@ export interface UISpawnPath {
   fromY: number;
   toX: number;
   toY: number;
-}
-
-export function ignoreInput(): boolean {
-  return false;
 }
 
 export type UIEmitterMode = UIMode.HIDDEN | UIMode.VISIBLE;

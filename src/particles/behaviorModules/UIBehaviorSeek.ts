@@ -21,8 +21,8 @@ import { UIBehaviorModule } from "./UIBehaviorModule.js";
  *
  * Each frame the particle gets the constant acceleration that would bring it from its position and
  * velocity to the target in the life left, so it keeps its initial motion and curves into the
- * target. Put it last in the behavior sequence: modules after it move the particle off course.
- * The target is in the particle space of the emitter.
+ * target. Put it last in the behavior sequence, since modules after it move the particle off
+ * course. The target is in the particle space of the emitter.
  */
 export class UIBehaviorSeek extends UIBehaviorModule<{ builtin: "Matrix4" }> {
   public readonly requiredProperties = { builtin: "Matrix4" } as const;
@@ -87,13 +87,13 @@ export class UIBehaviorSeek extends UIBehaviorModule<{ builtin: "Matrix4" }> {
       const timeLeft = lifetime - age;
 
       if (timeLeft <= deltaTime) {
-        // The last frame of the life: the particle lands on the target at its end.
+        /* On the last frame of the life the particle lands on the target at its end */
         array[itemOffset + BUILTIN_OFFSET_VELOCITY_X] = offsetX / deltaTime;
         array[itemOffset + BUILTIN_OFFSET_VELOCITY_Y] = offsetY / deltaTime;
         continue;
       }
 
-      // p + v * t + a * t^2 / 2 = target at t = timeLeft
+      /* p + v * t + a * t^2 / 2 = target at t = timeLeft */
       const velocityX = array[itemOffset + BUILTIN_OFFSET_VELOCITY_X];
       const velocityY = array[itemOffset + BUILTIN_OFFSET_VELOCITY_Y];
       const scale = (2 * deltaTime) / (timeLeft * timeLeft);

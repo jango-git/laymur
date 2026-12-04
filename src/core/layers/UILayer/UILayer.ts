@@ -1,10 +1,14 @@
 import type { FerrsignView1, FerrsignView2, FerrsignView3 } from "ferrsign";
 import { Ferrsign1, Ferrsign2, Ferrsign3 } from "ferrsign";
-import type { WebGLRenderer } from "three";
+import type { Camera, WebGLRenderer } from "three";
 
 import type { UIConstraint } from "../../constraints/UIConstraint.js";
 import type { UIAnchor } from "../../elements/UIAnchor/UIAnchor.js";
-import { assertValidPositiveNumber } from "../../miscellaneous/asserts.js";
+import {
+  assertValidNumber,
+  assertValidPositiveNumber,
+  assertValidUnitNumber,
+} from "../../miscellaneous/asserts.js";
 import { compileObject } from "../../miscellaneous/compileObject.js";
 import { UIContextMonitor } from "../../miscellaneous/context-monitor/UIContextMonitor.js";
 import type { UIMask } from "../../miscellaneous/mask/UIMask.js";
@@ -14,14 +18,18 @@ import { UIPriority } from "../../miscellaneous/UIPriority.js";
 import { withRenderTarget } from "../../miscellaneous/withRenderTarget.js";
 import type { UIInputWrapperView } from "../../wrappers/UIInputWrapper/UIInputWrapper.Internal.js";
 import { UIInputWrapper } from "../../wrappers/UIInputWrapper/UIInputWrapper.js";
+import type { UIOrderWrapperView } from "../../wrappers/UIOrderWrapper/UIOrderWrapper.Internal.js";
+import { UIOrderWrapper } from "../../wrappers/UIOrderWrapper/UIOrderWrapper.js";
 import type { UISceneWrapperView } from "../../wrappers/UISceneWrapper/UISceneWrapper.Internal.js";
 import { UISceneWrapper } from "../../wrappers/UISceneWrapper/UISceneWrapper.js";
 import type { UISolverWrapperView } from "../../wrappers/UISolverWrapper/UISolverWrapper.Internal.js";
 import { UISolverWrapper } from "../../wrappers/UISolverWrapper/UISolverWrapper.js";
-import { UIAbandonedPointers } from "./UIAbandonedPointers.js";
+import { UICanvasOutput } from "../UILayerOutput/UICanvasOutput.js";
+import type { UILayerOutput } from "../UILayerOutput/UILayerOutput.js";
 import type {
   UIAspectRange,
   UILayerCompilation,
+  UILayerInputEventData,
   UILayerMode,
   UILayerOptions,
   UILayerOrientation,
@@ -33,8 +41,10 @@ import {
   LAYER_DEFAULT_COLOR_OUTPUT,
   LAYER_DEFAULT_MODE,
   LAYER_DEFAULT_NAME,
+  LAYER_DEFAULT_OPACITY,
   LAYER_DEFAULT_SIZE,
 } from "./UILayer.Internal.js";
+import { UILayerInput } from "./UILayerInput.js";
 
 /** Base layer for UI rendering and layout management */
 export abstract class UILayer implements UIPlaneElement {
@@ -49,9 +59,16 @@ export abstract class UILayer implements UIPlaneElement {
   /** Solver variable for height */
   public readonly hVariable: number;
 
-  protected readonly inputWrapperInternal = new UIInputWrapper();
-  /** Pointers the layer cancelled while pressed, see UIAbandonedPointers */
-  protected readonly abandonedPointers = new UIAbandonedPointers();
+  /**
+   * Where the content of the layer is drawn, chosen by the subclass
+   * @internal
+   */
+  protected readonly output: UILayerOutput;
+  private readonly orderWrapperInternal = new UIOrderWrapper();
+  private readonly inputWrapperInternal = new UIInputWrapper(this.orderWrapperInternal);
+  private readonly input = new UILayerInput(this, this.inputWrapperInternal, () =>
+    this.acceptsInput(),
+  );
   private readonly solverWrapperInternal = new UISolverWrapper((constraints) => {
     this.reportRejectedConstraints(constraints);
   });
@@ -64,8 +81,9 @@ export abstract class UILayer implements UIPlaneElement {
 
   private readonly signalOrientationChangedInternal = new Ferrsign2<UILayerOrientation, UILayer>();
   private readonly signalModeChangedInternal = new Ferrsign2<UILayerMode, UILayer>();
-  private readonly signalRenderingInternal = new Ferrsign3<WebGLRenderer, number, UILayer>();
-  private readonly signalSynchronizingInternal = new Ferrsign2<WebGLRenderer, UILayer>();
+  private readonly signalUpdatingInternal = new Ferrsign2<number, UILayer>();
+  private readonly signalSynchronizingInternal = new Ferrsign1<UILayer>();
+  private readonly signalPreparingInternal = new Ferrsign2<WebGLRenderer, UILayer>();
   private readonly signalCompilingInternal = new Ferrsign2<UILayerCompilation, UILayer>();
   private readonly signalResizedInternal = new Ferrsign3<number, number, UILayer>();
   private readonly signalContextLostInternal = new Ferrsign1<UILayer>();
@@ -81,10 +99,7 @@ export abstract class UILayer implements UIPlaneElement {
   private contextMonitor: UIContextMonitor | null = null;
   private destroyedInternal = false;
 
-  /**
-   * @param options Layer configuration
-   * @param setup How the subclass draws and sizes the layer
-   */
+  /** @param setup How the subclass draws and sizes the layer */
   constructor(options: Partial<UILayerOptions>, setup: UILayerSetup = {}) {
     if (process.env.NODE_ENV !== "production" && options.width !== undefined) {
       assertValidPositiveNumber(options.width, "UILayer.constructor.options.width");
@@ -97,19 +112,21 @@ export abstract class UILayer implements UIPlaneElement {
     const width = options.width ?? LAYER_DEFAULT_SIZE;
     const height = options.height ?? LAYER_DEFAULT_SIZE;
 
-    this.sceneWrapperInternal = new UISceneWrapper(
-      width,
-      height,
-      setup.colorOutput ?? LAYER_DEFAULT_COLOR_OUTPUT,
-    );
+    this.output = setup.output ?? new UICanvasOutput(LAYER_DEFAULT_COLOR_OUTPUT);
+    this.sceneWrapperInternal = new UISceneWrapper(this.output.colorOutput);
+    this.output.attach(this.sceneWrapperInternal, width, height);
     this.name = options.name ?? LAYER_DEFAULT_NAME;
     this.modeInternal = options.mode ?? LAYER_DEFAULT_MODE;
+    this.output.setLayerVisible(isUIModeVisible(this.modeInternal));
     const squareAspectRange = options.squareAspectRange ?? null;
     this.squareAspectRangeInternal =
       squareAspectRange === null
         ? null
         : copyValidAspectRange(squareAspectRange, "UILayer.constructor.options.squareAspectRange");
     this.orientationInternal = setup.orientation ?? this.calculateOrientation(width, height);
+    const opacity = options.opacity ?? LAYER_DEFAULT_OPACITY;
+    assertValidUnitNumber(opacity, "UILayer.constructor.options.opacity");
+    this.sceneWrapperInternal.setOpacity(opacity);
 
     this.xVariable = this.solverWrapperInternal.createVariable(0, UIPriority.P0);
     this.yVariable = this.solverWrapperInternal.createVariable(0, UIPriority.P0);
@@ -117,10 +134,7 @@ export abstract class UILayer implements UIPlaneElement {
     this.hVariable = this.solverWrapperInternal.createVariable(height, UIPriority.P0);
   }
 
-  /**
-   * Scene of the layer. Elements living outside laymur, such as Spine skeletons, use it to add
-   * their own objects ordered among the planes.
-   */
+  /** Content of the layer, what its elements draw */
   public get sceneWrapper(): UISceneWrapperView {
     return this.sceneWrapperInternal;
   }
@@ -128,6 +142,28 @@ export abstract class UILayer implements UIPlaneElement {
   /** @internal */
   public get solverWrapper(): UISolverWrapperView {
     return this.solverWrapperInternal;
+  }
+
+  /**
+   * Whether the layer is drawn into a texture of its own, whose size is then the size of the
+   * current render target while it draws
+   * @internal
+   */
+  public get drawsIntoOwnTexture(): boolean {
+    return this.output.ownsRenderTarget;
+  }
+
+  /**
+   * Whether the layer is drawn with a camera of its own, which `setViewCamera` can replace
+   * @internal
+   */
+  public get hasOwnCamera(): boolean {
+    return this.output.hasOwnCamera;
+  }
+
+  /** @internal */
+  public get orderWrapper(): UIOrderWrapperView {
+    return this.orderWrapperInternal;
   }
 
   /** @internal */
@@ -175,7 +211,10 @@ export abstract class UILayer implements UIPlaneElement {
     return this.y + this.height / 2;
   }
 
-  /** Current visibility and interactivity mode */
+  /**
+   * Visibility and interactivity mode. A layer that stops taking input cancels the pressed
+   * pointers, since their releases would never arrive.
+   */
   public get mode(): UILayerMode {
     return this.modeInternal;
   }
@@ -187,7 +226,8 @@ export abstract class UILayer implements UIPlaneElement {
 
   /**
    * Aspects, width divided by height, the layer counts as square. Null when the layer has no
-   * square orientation: then a layer as wide as high is VERTICAL.
+   * square orientation, and then a layer as wide as high is VERTICAL. On a change the orientation
+   * and the size follow at once.
    */
   public get squareAspectRange(): Readonly<UIAspectRange> | null {
     return this.squareAspectRangeInternal;
@@ -204,22 +244,30 @@ export abstract class UILayer implements UIPlaneElement {
   }
 
   /**
-   * Signal fired on every drawn frame with the time since the previous one. State changes here,
-   * such as animations advancing, are drawn on the same frame, since elements write their state
-   * into the scene later, on `signalSynchronizing`.
+   * Signal fired on every update of a visible layer with the time since the previous one, see
+   * {@link update}. State changes here, such as animations advancing, are drawn on the same
+   * frame, since elements write their state into the scene later, on `signalSynchronizing`.
    */
-  public get signalRendering(): FerrsignView3<WebGLRenderer, number, UILayer> {
-    return this.signalRenderingInternal;
+  public get signalUpdating(): FerrsignView2<number, UILayer> {
+    return this.signalUpdatingInternal;
   }
 
   /**
-   * Signal fired after `signalRendering`, right before the layer is drawn. Elements write their
-   * state into the scene here, so whatever changed on `signalRendering` is drawn on the same
-   * frame, whatever the order of subscription. An object of your own drawn with the layer
-   * catches up with the elements here, and changes its state on `signalRendering`.
+   * Signal fired after `signalUpdating`. Elements write their state into the scene here, so
+   * whatever changed on `signalUpdating` is drawn on the same frame, whatever the order of
+   * subscription. An object of your own drawn with the layer catches up with the elements here,
+   * and changes its state on `signalUpdating`.
    */
-  public get signalSynchronizing(): FerrsignView2<WebGLRenderer, UILayer> {
+  public get signalSynchronizing(): FerrsignView1<UILayer> {
     return this.signalSynchronizingInternal;
+  }
+
+  /**
+   * Signal fired by `render` after the update, right before the layer is drawn. Work that needs
+   * the renderer goes here, such as drawing a scene into a render target an element shows.
+   */
+  public get signalPreparing(): FerrsignView2<WebGLRenderer, UILayer> {
+    return this.signalPreparingInternal;
   }
 
   /**
@@ -232,7 +280,7 @@ export abstract class UILayer implements UIPlaneElement {
     return this.signalCompilingInternal;
   }
 
-  /** Signal fired when layer resized */
+  /** Signal fired with the new width and height when the layer is resized */
   public get signalResized(): FerrsignView3<number, number, UILayer> {
     return this.signalResizedInternal;
   }
@@ -258,9 +306,35 @@ export abstract class UILayer implements UIPlaneElement {
     return this.signalDestroyedInternal;
   }
 
+  /** Signal fired for each press the layer takes, before its elements see it */
+  public get signalPointerPressed(): FerrsignView1<UILayerInputEventData> {
+    return this.input.signalPressed;
+  }
+
+  /** Signal fired for each move the layer takes, pressed or hovering */
+  public get signalPointerMoved(): FerrsignView1<UILayerInputEventData> {
+    return this.input.signalMoved;
+  }
+
+  /** Signal fired for each release the layer takes */
+  public get signalPointerReleased(): FerrsignView1<UILayerInputEventData> {
+    return this.input.signalReleased;
+  }
+
+  /**
+   * Signal fired when a pointer is cancelled and no release follows: by the browser (a system
+   * gesture, scrolling, a popup), by {@link cancelPointer}, or by the layer when it stops taking
+   * input, the page is hidden or the window loses focus, since the browser may then never report
+   * the release. The position is the last known one and may be meaningless.
+   */
+  public get signalPointerCancelled(): FerrsignView1<UILayerInputEventData> {
+    return this.input.signalCancelled;
+  }
+
   /**
    * Signal fired when a constraint is added. It fires from the base constructor, before the
-   * fields of the subclass are set: read them no sooner than in a microtask or on the next frame.
+   * fields of the subclass are set, so read them no sooner than in a microtask or on the next
+   * frame.
    */
   public get signalConstraintAdded(): FerrsignView2<UILayer, UIConstraint> {
     return this.signalConstraintAddedInternal;
@@ -271,7 +345,7 @@ export abstract class UILayer implements UIPlaneElement {
     return this.signalConstraintRemovedInternal;
   }
 
-  /** Constraint registry */
+  /** Constraints created on the layer and not destroyed yet */
   public get constraintRegistry(): readonly UIConstraint[] {
     return this.constraintRegistryInternal;
   }
@@ -286,7 +360,6 @@ export abstract class UILayer implements UIPlaneElement {
     return this.maskRegistryInternal;
   }
 
-  /** Whether the layer is destroyed */
   public get destroyed(): boolean {
     return this.destroyedInternal;
   }
@@ -300,23 +373,26 @@ export abstract class UILayer implements UIPlaneElement {
     return this.pixelDensityInternal;
   }
 
-  /** Grows with every change of the scene and every {@link invalidate} */
-  protected get sceneRevision(): number {
-    return this.sceneWrapperInternal.revision;
-  }
-
-  /** Sum of the versions of the textures the planes sample, as of the last flush */
-  protected get sceneTextureVersion(): number {
-    return this.sceneWrapperInternal.textureVersion;
-  }
-
   /**
-   * Updates visibility and interactivity mode. A layer that stops taking input cancels the
-   * pressed pointers: their releases would never arrive.
+   * Opacity of the layer, from 0 to 1. It scales the alpha of every element on its own, so
+   * where elements overlap the lower ones show through. Elements drawn with
+   * `UITransparencyMode.HASH` get a dithered fade, and opaque materials of a `UIObjectElement`
+   * ignore it. To fade a `UITextureLayer` as a whole, set the opacity of the material showing its
+   * texture instead.
    */
+  public get opacity(): number {
+    return this.sceneWrapperInternal.opacity;
+  }
+
+  public set opacity(value: number) {
+    assertValidUnitNumber(value, "UILayer.opacity");
+    this.sceneWrapperInternal.setOpacity(value);
+  }
+
   public set mode(value: UILayerMode) {
     if (value !== this.modeInternal) {
       this.modeInternal = value;
+      this.output.setLayerVisible(isUIModeVisible(value));
       if (!isUIModeInteractive(value)) {
         this.cancelPointers();
       }
@@ -324,7 +400,6 @@ export abstract class UILayer implements UIPlaneElement {
     }
   }
 
-  /** Updates the aspects counted as square. The orientation and the size follow at once. */
   public set squareAspectRange(value: Readonly<UIAspectRange> | null) {
     this.squareAspectRangeInternal =
       value === null ? null : copyValidAspectRange(value, "UILayer.squareAspectRange");
@@ -334,9 +409,8 @@ export abstract class UILayer implements UIPlaneElement {
   /**
    * Builds the shader programs of all elements of the layer, hidden ones and a hidden layer
    * included, without drawing anything. Programs are built for the current state of the elements
-   * and of the renderer: call it with the render target, color space and tone mapping the layer
-   * is drawn with. Does nothing if the layer is destroyed or the WebGL context is lost.
-   * @param renderer Renderer the layer is drawn with
+   * and of the renderer, so call it with the render target, color space and tone mapping the
+   * layer is drawn with. Does nothing if the layer is destroyed or the WebGL context is lost.
    * @returns Resolves once the programs are ready. On three r157 the programs are built during
    *   the call and it resolves at once
    */
@@ -344,6 +418,7 @@ export abstract class UILayer implements UIPlaneElement {
     if (!this.canUseRenderer(renderer)) {
       return Promise.resolve();
     }
+    this.prepareOutput(renderer);
 
     const pending: Promise<void>[] = [];
     this.signalCompilingInternal.emit(
@@ -358,15 +433,90 @@ export abstract class UILayer implements UIPlaneElement {
     );
 
     if (!this.destroyed) {
-      pending.push(this.compileLayerScene(renderer));
+      pending.push(this.output.compile(renderer));
     }
     return Promise.all(pending).then(() => undefined);
   }
 
   /**
+   * Advances the layer in time and writes the state of its elements into its scene, without
+   * drawing: `signalUpdating`, then `signalSynchronizing`. `render` does it on every frame. A
+   * hidden or destroyed layer does nothing.
+   * @param deltaTime Time since the previous update in seconds
+   */
+  public update(deltaTime: number): void {
+    assertValidNumber(deltaTime, "UILayer.update.deltaTime");
+    this.advance(deltaTime, null);
+  }
+
+  /**
+   * Advances the layer, writes the state of its elements and draws it, see {@link update}. Call
+   * it every frame. A `UIWorldLayer` is only brought up to date, for the render of the scene that
+   * follows. Skipped as a whole while the context is lost. Elements compare versions, so nothing
+   * changed meanwhile is lost once drawing resumes.
+   * @param deltaTime Time since the previous frame in seconds
+   */
+  public render(renderer: WebGLRenderer, deltaTime: number): void {
+    assertValidNumber(deltaTime, "UILayer.render.deltaTime");
+    if (!this.canUseRenderer(renderer)) {
+      return;
+    }
+    this.advance(deltaTime, renderer);
+    if (this.destroyedInternal || !isUIModeVisible(this.mode)) {
+      return;
+    }
+    this.signalPreparingInternal.emit(renderer, this);
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A handler may destroy the layer
+    if (this.destroyedInternal) {
+      return;
+    }
+    this.output.draw(renderer);
+  }
+
+  /**
+   * Passes a press on to the elements. A layer that takes the input of the page by itself, such
+   * as `UIViewportLayer`, calls it for you. Call it to pass presses of your own, such as the hits
+   * of a raycast on a mesh showing the layer.
+   * @param x Horizontal position in layer coordinates
+   * @param y Vertical position in layer coordinates
+   * @param identifier Pointer identifier, such as `PointerEvent.pointerId`
+   */
+  public pressPointer(x: number, y: number, identifier: number): void {
+    this.input.press(x, y, identifier);
+  }
+
+  /**
+   * Passes a move on to the elements, pressed or hovering
+   * @param x Horizontal position in layer coordinates
+   * @param y Vertical position in layer coordinates
+   * @param pressed Whether a button is held, such as `PointerEvent.buttons !== 0`
+   */
+  public movePointer(x: number, y: number, identifier: number, pressed: boolean): void {
+    this.input.move(x, y, identifier, pressed);
+  }
+
+  /**
+   * Passes a release on to the elements
+   * @param x Horizontal position in layer coordinates
+   * @param y Vertical position in layer coordinates
+   * @param hovering Whether the pointer stays over the layer after the release, as a mouse does
+   */
+  public releasePointer(x: number, y: number, identifier: number, hovering: boolean): void {
+    this.input.release(x, y, identifier, hovering);
+  }
+
+  /**
+   * Cancels a pointer, pressed or hovering, with no release following. Call it also when a
+   * hovering pointer leaves the layer, so that the element under it stops being hovered.
+   */
+  public cancelPointer(identifier: number): void {
+    this.input.cancel(identifier);
+  }
+
+  /**
    * Marks the content of the layer as changed. A layer drawn only when its content changes, such
    * as `UITextureLayer`, then draws on its next render. Changes made through elements and
-   * `sceneWrapper` and uploads of the textures of elements are noticed without it: call it for
+   * `sceneWrapper` and uploads of the textures of elements are noticed without it. Call it for
    * content that changes otherwise, such as an object of your own changed without
    * `sceneWrapper` or a render target your code draws into, shown by an element. A layer drawn
    * every frame ignores it.
@@ -377,20 +527,18 @@ export abstract class UILayer implements UIPlaneElement {
 
   /**
    * Cancels every pressed and hovering pointer, for its elements and for the layer, as when the
-   * window loses focus. No release of those pointers is reported: a press stays cancelled until
-   * it ends.
+   * window loses focus. No release of those pointers is reported, and a press stays cancelled
+   * until it ends.
    */
   public cancelPointers(): void {
-    this.inputWrapperInternal.cancelPointers((x, y, identifier) => {
-      this.abandonedPointers.abandon(identifier);
-      this.reportPointerCancelledByLayer(x, y, identifier);
-    });
+    this.input.cancelAll();
   }
 
   /**
    * Destroys all elements, constraints and masks of the layer, those tied to the layer itself
    * included, and frees the GPU resources of the layer. Textures are left to their owners.
-   * Does nothing if the layer is already destroyed.
+   * Pointers the layer knows are reported cancelled first, see {@link cancelPointers}. Does
+   * nothing if the layer is already destroyed.
    */
   public destroy(): void {
     if (this.destroyedInternal) {
@@ -398,15 +546,31 @@ export abstract class UILayer implements UIPlaneElement {
     }
     this.destroyedInternal = true;
     this.bindContextMonitor(null);
+    this.input.cancelAll();
 
     for (const element of [...this.elementRegistryInternal]) {
       element.destroy();
     }
     this.destroyMasksUsingSource(this);
     this.destroyConstraints(() => true);
-    this.abandonedPointers.clear();
+    this.input.clear();
     this.sceneWrapperInternal.destroy();
+    this.output.destroy();
     this.signalDestroyedInternal.emit(this);
+  }
+
+  /**
+   * Shows the scene with another camera, as a debug view does, or with the camera of the layer
+   * again for null. While a camera is set the layer takes no input, since the elements are not
+   * where the pointers see them.
+   * @throws For a layer drawn by the scene of the user, see `hasOwnCamera`
+   * @internal
+   */
+  public setViewCamera(camera: Camera | null): void {
+    this.output.setViewCamera(camera);
+    if (camera !== null) {
+      this.cancelPointers();
+    }
   }
 
   /**
@@ -488,17 +652,13 @@ export abstract class UILayer implements UIPlaneElement {
     this.signalConstraintRemovedInternal.emit(this, constraint);
   }
 
-  /**
-   * @param width New width in world units
-   * @param height New height in world units
-   * @param orientation Orientation the size was chosen for
-   */
+  /** @param orientation Orientation the size was chosen for */
   protected resizeInternal(width: number, height: number, orientation: UILayerOrientation): void {
     this.solverWrapperInternal.suggestVariableValue(this.wVariable, width);
     this.solverWrapperInternal.suggestVariableValue(this.hVariable, height);
-    this.sceneWrapperInternal.resize(width, height);
+    this.output.resize(width, height);
 
-    // Updated before the signals, so that a resize handler reads the new orientation
+    /* Updated before the signals, so that a resize handler reads the new orientation */
     const orientationChanged = orientation !== this.orientationInternal;
     this.orientationInternal = orientation;
 
@@ -509,10 +669,7 @@ export abstract class UILayer implements UIPlaneElement {
   }
 
   /**
-   * Orientation of an area under the `squareAspectRange` of the layer.
-   * @param width Area width
-   * @param height Area height
-   * @returns Orientation of the area
+   * Orientation of an area under the `squareAspectRange` of the layer
    */
   protected calculateOrientation(width: number, height: number): UILayerOrientation {
     return calculateLayerOrientation(width, height, this.squareAspectRangeInternal);
@@ -536,56 +693,38 @@ export abstract class UILayer implements UIPlaneElement {
     this.pixelDensityInternal = value;
   }
 
-  protected renderInternal(renderer: WebGLRenderer, deltaTime: number): void {
-    // While the context is lost the frame is skipped as a whole: elements compare versions, so
-    // nothing changed meanwhile is lost once drawing resumes
-    if (!this.canUseRenderer(renderer)) {
+  /**
+   * Updates the layer for a frame. With a renderer the output is prepared before the update and
+   * again before the elements are written, since update handlers may resize the layer.
+   */
+  private advance(deltaTime: number, renderer: WebGLRenderer | null): void {
+    if (this.destroyedInternal || !isUIModeVisible(this.mode)) {
       return;
     }
-
-    if (isUIModeVisible(this.mode)) {
-      this.signalRenderingInternal.emit(renderer, deltaTime, this);
-      if (this.destroyed) {
-        return;
-      }
-      this.signalSynchronizingInternal.emit(renderer, this);
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A handler may destroy the layer
-      if (this.destroyed) {
-        return;
-      }
-      this.drawLayerScene(renderer);
+    if (renderer !== null) {
+      this.prepareOutput(renderer);
     }
-  }
-
-  /**
-   * Draws the scene of the layer into the current render target, after the elements wrote
-   * their state into it. A subclass drawing elsewhere or not every frame overrides it.
-   */
-  protected drawLayerScene(renderer: WebGLRenderer): void {
-    this.renderScene(renderer, false);
-  }
-
-  /**
-   * Compiles the programs of the scene of the layer, for the current render target. A subclass
-   * drawing into another target binds it and calls the base.
-   * @returns Resolves once the programs are ready
-   */
-  protected compileLayerScene(renderer: WebGLRenderer): Promise<void> {
-    return this.sceneWrapperInternal.compile(renderer);
-  }
-
-  /**
-   * Draws the scene of the layer into the current render target.
-   * @param clearColor Whether the color is cleared to transparent black first, as for a texture
-   *   of the layer alone; otherwise only depth and stencil are cleared
-   */
-  protected renderScene(renderer: WebGLRenderer, clearColor: boolean): void {
-    this.sceneWrapperInternal.render(renderer, clearColor);
-  }
-
-  /** Applies the pending changes of the planes to the scene */
-  protected flushScene(): void {
+    this.signalUpdatingInternal.emit(deltaTime, this);
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A handler may destroy the layer
+    if (this.destroyedInternal) {
+      return;
+    }
+    if (renderer !== null) {
+      this.prepareOutput(renderer);
+    }
+    this.signalSynchronizingInternal.emit(this);
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A handler may destroy the layer
+    if (this.destroyedInternal) {
+      return;
+    }
     this.sceneWrapperInternal.flush();
+  }
+
+  /** Whether the layer passes pointer events on to its elements */
+  private acceptsInput(): boolean {
+    return (
+      !this.destroyedInternal && this.output.viewCamera === null && isUIModeInteractive(this.mode)
+    );
   }
 
   /**
@@ -649,11 +788,8 @@ export abstract class UILayer implements UIPlaneElement {
   }
 
   /**
-   * Called for each pointer the layer cancels, before its elements are told. A subclass taking
-   * the input itself reports the cancel to the users of the layer here.
-   * @param x Last known horizontal position in layer coordinates
-   * @param y Last known vertical position in layer coordinates
-   * @param identifier Pointer identifier
+   * Gets the output ready for the renderer before the elements are compiled or updated, with the
+   * size of the layer and its pixel density, which elements rasterize at
    */
-  protected abstract reportPointerCancelledByLayer(x: number, y: number, identifier: number): void;
+  protected abstract prepareOutput(renderer: WebGLRenderer): void;
 }

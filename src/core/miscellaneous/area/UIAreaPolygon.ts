@@ -2,11 +2,9 @@ import { assertValidNumber } from "../asserts.js";
 import type { Vector2Like } from "../math.js";
 import { UIArea } from "./UIArea.js";
 
-/** Polygonal interaction area using ray casting */
+/** Polygonal interaction area. Self-intersecting polygons follow the even-odd rule. */
 export class UIAreaPolygon extends UIArea {
   /**
-   * Creates polygonal area.
-   *
    * @param vertices - Vertices in normalized coordinates (0 to 1)
    */
   constructor(public vertices: Vector2Like[]) {

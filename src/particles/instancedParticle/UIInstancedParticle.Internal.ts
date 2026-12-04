@@ -15,10 +15,14 @@ import {
 import type {
   GLProperty,
   GLTypeInfo,
+  PlaneLayerOutput,
   UIProperty,
   UIPropertyName,
 } from "../../core/miscellaneous/generic-plane/shared.js";
-import { resolveGLSLTypeInfo } from "../../core/miscellaneous/generic-plane/shared.js";
+import {
+  LAYER_OPACITY_UNIFORM,
+  resolveGLSLTypeInfo,
+} from "../../core/miscellaneous/generic-plane/shared.js";
 import type { VaryingFieldSpec } from "../../core/miscellaneous/generic-plane/varyingPacking.js";
 import {
   isIdentifierReferenced,
@@ -187,15 +191,15 @@ export function buildParticleVertexShader(
   vertexAssignments: string[],
 ): string {
   return /* glsl */ `
+    #include <common>
+    #include <logdepthbuf_pars_vertex>
+
     ${buildBuiltinMacros("a_builtin")}
 
-    // User attributes
     ${attributeDeclarations.join("\n")}
 
-    // Uniforms
     ${uniformDeclarations.join("\n")}
 
-    // Packed varyings
     ${varyingDeclarations.join("\n")}
 
     void main() {
@@ -217,7 +221,8 @@ export function buildParticleVertexShader(
       transformedPosition.y += PARTICLE_POSITION_Y;
 
       transformedPosition += p_origin;
-      gl_Position = projectionMatrix * vec4(transformedPosition, position.z, 1.0);
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(transformedPosition, position.z, 1.0);
+      #include <logdepthbuf_vertex>
     }
   `;
 }
@@ -247,19 +252,16 @@ export function buildParticleFragmentShader(
   }
 
   return /* glsl */ `
-    // Defines
     #define PI 3.14159265359
     #define SRGB_SUPPORTED ${checkSRGBSupport() ? "1" : "0"}
 
-    // Uniforms
+    uniform float ${LAYER_OPACITY_UNIFORM};
     ${uniformDeclarations.join("\n")}
 
-    // Packed varyings and the fields read from them
     ${fieldDeclarations.join("\n")}
 
     ${buildColorOutputDeclarations(colorOutput)}
 
-    // sRGB decode helper
     vec4 srgbTexture2D(sampler2D textureSampler, vec2 uv) {
       #if SRGB_SUPPORTED
         return texture2D(textureSampler, uv);
@@ -269,13 +271,16 @@ export function buildParticleFragmentShader(
       #endif
     }
 
-    // Source must define vec4 draw() function
+    #include <logdepthbuf_pars_fragment>
+
     ${renamedSources.join("\n")}
 
     void main() {
+      #include <logdepthbuf_fragment>
       ${fieldAssignments.join("\n")}
 
       vec4 diffuseColor = ${drawCalls};
+      diffuseColor.a *= ${LAYER_OPACITY_UNIFORM};
       if (diffuseColor.a < 0.0035) {
         discard;
       }
@@ -288,9 +293,12 @@ export function buildParticleMaterial(
   sources: string[],
   uniformProperties: Record<string, GLProperty>,
   varyingProperties: Record<string, GLTypeInfo>,
-  colorOutput: UIColorOutput,
+  layerOutput: PlaneLayerOutput,
 ): { material: ShaderMaterial; varyingRowCount: number } {
-  const uniforms: Record<string, { value: unknown }> = {};
+  const colorOutput = layerOutput.colorOutput;
+  const uniforms: Record<string, { value: unknown }> = {
+    [LAYER_OPACITY_UNIFORM]: layerOutput.opacity,
+  };
 
   const uniformDeclarations: string[] = [];
   const attributeDeclarations: string[] = [];
@@ -305,9 +313,11 @@ export function buildParticleMaterial(
     attributeDeclarations.push(`attribute ${varyingProperties[name].glslTypeName} a_${name};`);
   }
 
-  // Only what the fragment shader reads takes varyings. Most sources read a couple of builtin
-  // values through the PARTICLE_* macros, so those are passed one by one rather than as the
-  // whole builtin mat4; a source naming p_builtin itself gets the whole matrix.
+  /*
+   * Only what the fragment shader reads takes varyings. Most sources read a couple of builtin
+   * values through the PARTICLE_* macros, so those are passed one by one rather than as the whole
+   * builtin mat4. A source naming p_builtin itself gets the whole matrix.
+   */
   const unpackedFragment = buildParticleFragmentShader(
     uniformDeclarations,
     [],

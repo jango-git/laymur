@@ -10,18 +10,11 @@ import {
 } from "../miscellaneous/miscellaneous.js";
 import { UISpawnModule } from "./UISpawnModule.js";
 
-/**
- * Sets particle spawn position offset.
- *
- * All particles spawned with this module start at the specified position.
- */
+/** Places every spawned particle at one offset from the emitter */
 export class UISpawnOffset extends UISpawnModule<{ builtin: "Matrix4" }> {
   public readonly requiredProperties = { builtin: "Matrix4" } as const;
   private offsetInternal: Vector2Like;
 
-  /**
-   * @param offset - Initial particle position offset
-   */
   constructor(offset: UIVector2Config = { x: 0, y: 0 }) {
     super();
     this.offsetInternal = resolveUIVector2Config(offset);
@@ -29,12 +22,12 @@ export class UISpawnOffset extends UISpawnModule<{ builtin: "Matrix4" }> {
     assertValidNumber(this.offsetInternal.y, "UISpawnOffset.constructor.offset.y");
   }
 
-  /** Particle position offset */
+  /** Spawn position relative to the emitter */
   public get offset(): Vector2Like {
     return this.offsetInternal;
   }
 
-  /** Particle position offset */
+  /** Spawn position relative to the emitter */
   public set offset(value: UIVector2Config) {
     this.offsetInternal = resolveUIVector2Config(value);
     assertValidNumber(this.offsetInternal.x, "UISpawnOffset.offset.x");

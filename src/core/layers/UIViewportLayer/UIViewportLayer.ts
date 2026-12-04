@@ -1,21 +1,21 @@
-import type { FerrsignView1 } from "ferrsign";
-import { Ferrsign1 } from "ferrsign";
 import type { Camera, Vector2, WebGLRenderer } from "three";
 import { MathUtils, Ray, Vector3 } from "three";
 
-import { assertValidNumber } from "../../miscellaneous/asserts.js";
+import type { Vector2Like } from "../../miscellaneous/math.js";
 import type { UIResizePolicy } from "../../miscellaneous/resize-policy/UIResizePolicy.js";
-import { isUIModeInteractive } from "../../miscellaneous/UIMode.js";
+import { UIPagePointerInput } from "../../miscellaneous/UIPagePointerInput.js";
 import type { UIViewport } from "../../miscellaneous/viewport/UIViewport.js";
 import { UIWindowViewport } from "../../miscellaneous/viewport/UIWindowViewport.js";
-import { calculateLayerOrientation } from "../UILayer/UILayer.Internal.js";
+import {
+  calculateLayerOrientation,
+  LAYER_DEFAULT_COLOR_OUTPUT,
+} from "../UILayer/UILayer.Internal.js";
 import { UILayer } from "../UILayer/UILayer.js";
-import type {
-  UIViewportLayerInputEventData,
-  UIViewportLayerOptions,
-} from "./UIViewportLayer.Internal.js";
+import { UICanvasOutput } from "../UILayerOutput/UICanvasOutput.js";
+import type { UIViewportLayerOptions } from "./UIViewportLayer.Internal.js";
 import { VIEWPORT_LAYER_DEFAULT_RESIZE_POLICY } from "./UIViewportLayer.Internal.js";
 
+const TEMP_POSITION = { x: 0, y: 0 };
 const TEMP_RAY_NEAR = new Vector3();
 const TEMP_RAY_FAR = new Vector3();
 
@@ -27,16 +27,12 @@ const TEMP_RAY_FAR = new Vector3();
 export class UIViewportLayer extends UILayer {
   private readonly viewportInternal: UIViewport;
   private readonly ownsViewport: boolean;
+  private readonly pagePointerInput: UIPagePointerInput;
   private resizePolicyInternal: UIResizePolicy;
-  /** Policy version the layer was last sized by; -1 forces a resize */
+  /** Policy version the layer was last sized by. -1 forces a resize. */
   private appliedPolicyVersion: number;
   /** World units per viewport pixel the layer was last sized by */
   private appliedScale: number;
-
-  private readonly signalPointerPressedInternal = new Ferrsign1<UIViewportLayerInputEventData>();
-  private readonly signalPointerMovedInternal = new Ferrsign1<UIViewportLayerInputEventData>();
-  private readonly signalPointerReleasedInternal = new Ferrsign1<UIViewportLayerInputEventData>();
-  private readonly signalPointerCancelledInternal = new Ferrsign1<UIViewportLayerInputEventData>();
 
   constructor(options?: Partial<UIViewportLayerOptions>) {
     const resizePolicy = options?.resizePolicy ?? VIEWPORT_LAYER_DEFAULT_RESIZE_POLICY;
@@ -45,8 +41,10 @@ export class UIViewportLayer extends UILayer {
       throw new Error("UIViewportLayer.constructor.options.viewport: viewport is destroyed");
     }
 
-    // A viewport not laid out yet has no size: the layer starts with the default one and
-    // resizes once the viewport gets its size
+    /*
+     * A viewport not laid out yet has no size. The layer starts with the default size and resizes
+     * once the viewport gets one.
+     */
     const hasSize = viewport.width > 0 && viewport.height > 0;
     const orientation = hasSize
       ? calculateLayerOrientation(
@@ -65,7 +63,10 @@ export class UIViewportLayer extends UILayer {
         ...(hasSize ? { width: viewport.width * scale, height: viewport.height * scale } : {}),
         ...options,
       },
-      { orientation, colorOutput: options?.colorOutput },
+      {
+        orientation,
+        output: new UICanvasOutput(options?.colorOutput ?? LAYER_DEFAULT_COLOR_OUTPUT),
+      },
     );
 
     this.viewportInternal = viewport;
@@ -74,12 +75,13 @@ export class UIViewportLayer extends UILayer {
     this.appliedPolicyVersion = hasSize ? resizePolicy.version : -1;
     this.appliedScale = scale;
     viewport.signalResized.on(this.onResize);
-    window.addEventListener("pointerdown", this.onPointerDown);
-    window.addEventListener("pointermove", this.onPointerMove);
-    window.addEventListener("pointerup", this.onPointerUp);
-    window.addEventListener("pointercancel", this.onPointerCancel);
-    window.addEventListener("blur", this.onFocusLost);
-    document.addEventListener("visibilitychange", this.onVisibilityChange);
+    this.pagePointerInput = new UIPagePointerInput({
+      onPointerDown: this.onPointerDown,
+      onPointerMove: this.onPointerMove,
+      onPointerUp: this.onPointerUp,
+      onPointerCancel: this.onPointerCancel,
+      onFocusLost: this.onFocusLost,
+    });
   }
 
   /** Part of the page the layer covers */
@@ -87,37 +89,11 @@ export class UIViewportLayer extends UILayer {
     return this.viewportInternal;
   }
 
-  /** Current resize policy */
+  /** Strategy for scaling the viewport size to the layer size. A change applies on the next render. */
   public get resizePolicy(): UIResizePolicy {
     return this.resizePolicyInternal;
   }
 
-  /** Signal fired when pointer is pressed */
-  public get signalPointerPressed(): FerrsignView1<UIViewportLayerInputEventData> {
-    return this.signalPointerPressedInternal;
-  }
-
-  /** Signal fired when pointer is moved */
-  public get signalPointerMoved(): FerrsignView1<UIViewportLayerInputEventData> {
-    return this.signalPointerMovedInternal;
-  }
-
-  /** Signal fired when pointer is released */
-  public get signalPointerReleased(): FerrsignView1<UIViewportLayerInputEventData> {
-    return this.signalPointerReleasedInternal;
-  }
-
-  /**
-   * Signal fired when a pressed pointer is cancelled and no release follows: by the browser (a
-   * system gesture, scrolling, a popup), or by the layer when the page is hidden or the window
-   * loses focus, since the browser may then never report the release. The position is the last
-   * known one and may be meaningless.
-   */
-  public get signalPointerCancelled(): FerrsignView1<UIViewportLayerInputEventData> {
-    return this.signalPointerCancelledInternal;
-  }
-
-  /** Updates resize policy */
   public set resizePolicy(value: UIResizePolicy) {
     if (this.resizePolicyInternal !== value) {
       this.resizePolicyInternal = value;
@@ -137,38 +113,13 @@ export class UIViewportLayer extends UILayer {
     if (this.ownsViewport) {
       this.viewportInternal.destroy();
     }
-    window.removeEventListener("pointerdown", this.onPointerDown);
-    window.removeEventListener("pointermove", this.onPointerMove);
-    window.removeEventListener("pointerup", this.onPointerUp);
-    window.removeEventListener("pointercancel", this.onPointerCancel);
-    window.removeEventListener("blur", this.onFocusLost);
-    document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    this.pagePointerInput.destroy();
     super.destroy();
   }
 
   /**
-   * Renders layer and all visible elements
-   * @param renderer Three.js WebGL renderer
-   * @param deltaTime Time since last frame in seconds
-   */
-  public render(renderer: WebGLRenderer, deltaTime: number): void {
-    assertValidNumber(deltaTime, "UIViewportLayer.render.deltaTime");
-    if (this.destroyed) {
-      return;
-    }
-    if (this.resizePolicy.version !== this.appliedPolicyVersion) {
-      this.onResize();
-    }
-    this.setPixelDensity(renderer.getPixelRatio() / this.appliedScale);
-    super.renderInternal(renderer, deltaTime);
-  }
-
-  /**
-   * Projects 3D world position to 2D layer coordinates
-   * @param position World position
-   * @param camera Three.js camera
-   * @param result Reusable vector instance
-   * @returns Layer coordinates
+   * Projects a world position to layer coordinates
+   * @param result Vector to write into. Its z is the normalized device depth.
    */
   public projectWorldPosition(position: Vector3, camera: Camera, result = new Vector3()): Vector3 {
     result.copy(position).project(camera);
@@ -178,12 +129,9 @@ export class UIViewportLayer extends UILayer {
   }
 
   /**
-   * Projects 2D layer coordinates to 3D world position
-   * @param position Layer coordinates
-   * @param camera Three.js camera
-   * @param z Depth coordinate
-   * @param result Reusable vector instance
-   * @returns World position
+   * Projects layer coordinates to a world position
+   * @param z Normalized device depth, -1 at the near plane and 1 at the far plane
+   * @param result Vector to write into
    */
   public projectLayerPosition(
     position: Vector2,
@@ -201,11 +149,9 @@ export class UIViewportLayer extends UILayer {
   }
 
   /**
-   * Builds ray from layer position through camera
-   * @param position Layer coordinates
-   * @param camera Three.js camera
-   * @param result Reusable ray instance
-   * @returns Ray from near to far plane
+   * Builds a ray from the camera through a position in layer coordinates
+   * @param result Ray to write into
+   * @returns Ray starting at the near plane
    */
   public buildRay(position: Vector2, camera: Camera, result = new Ray()): Ray {
     const near = this.projectLayerPosition(position, camera, -1, TEMP_RAY_NEAR);
@@ -221,15 +167,21 @@ export class UIViewportLayer extends UILayer {
     }
   }
 
-  protected override reportPointerCancelledByLayer(x: number, y: number, identifier: number): void {
-    this.signalPointerCancelledInternal.emit({ x, y, identifier, layer: this });
+  /** Follows a changed resize policy, and the pixel ratio of the renderer */
+  protected override prepareOutput(renderer: WebGLRenderer): void {
+    if (this.resizePolicy.version !== this.appliedPolicyVersion) {
+      this.onResize();
+    }
+    this.setPixelDensity(renderer.getPixelRatio() / this.appliedScale);
   }
 
   private readonly onResize = (): void => {
     const { width, height } = this.viewportInternal;
     if (width <= 0 || height <= 0) {
-      // Hidden or not laid out: keep the last size until the viewport gets one. Input is
-      // ignored meanwhile, so a press held now would never end
+      /*
+       * Hidden or not laid out, so the last size is kept until the viewport gets one. Input is
+       * ignored meanwhile, so a press held now would never end.
+       */
       this.cancelPointers();
       return;
     }
@@ -242,87 +194,75 @@ export class UIViewportLayer extends UILayer {
 
   /**
    * The release of a pointer pressed when the page is hidden or the window loses focus is often
-   * never reported, leaving it captured: such pointers are cancelled right away
+   * never reported, leaving it captured, so such pointers are cancelled right away
    */
   private readonly onFocusLost = (): void => {
     this.cancelPointers();
   };
 
-  private readonly onVisibilityChange = (): void => {
-    if (document.visibilityState === "hidden") {
-      this.onFocusLost();
-    }
-  };
-
+  /** Presses outside the viewport are ignored */
   private readonly onPointerDown = (event: PointerEvent): void => {
-    this.abandonedPointers.acceptPress(event.pointerId);
-    const position = this.reportPointer(event, this.signalPointerPressedInternal);
+    const position = this.mapPointer(event, true);
     if (position !== null) {
-      this.inputWrapperInternal.onPointerDown(position.x, position.y, event.pointerId);
-    }
-  };
-
-  private readonly onPointerMove = (event: PointerEvent): void => {
-    if (!this.abandonedPointers.acceptMove(event.pointerId, event.buttons !== 0)) {
-      return;
-    }
-    const position = this.reportPointer(event, this.signalPointerMovedInternal);
-    if (position !== null) {
-      this.inputWrapperInternal.onPointerMove(position.x, position.y, event.pointerId);
-    }
-  };
-
-  private readonly onPointerUp = (event: PointerEvent): void => {
-    if (!this.abandonedPointers.acceptEnd(event.pointerId)) {
-      return;
-    }
-    const position = this.reportPointer(event, this.signalPointerReleasedInternal);
-    if (position !== null) {
-      this.inputWrapperInternal.onPointerUp(
-        position.x,
-        position.y,
-        event.pointerId,
-        event.pointerType === "mouse",
-      );
-    }
-  };
-
-  private readonly onPointerCancel = (event: PointerEvent): void => {
-    if (!this.abandonedPointers.acceptEnd(event.pointerId)) {
-      return;
-    }
-    if (this.reportPointer(event, this.signalPointerCancelledInternal) !== null) {
-      this.inputWrapperInternal.onPointerCancel(event.pointerId);
+      this.pressPointer(position.x, position.y, event.pointerId);
     }
   };
 
   /**
-   * Fires the layer signal of a window pointer event, if the layer takes input
-   * @returns Position in layer coordinates, to pass on to the elements; null if ignored
+   * A pressed pointer is followed anywhere on the page. A hovering one leaves the layer once it
+   * leaves the viewport.
    */
-  private reportPointer(
-    event: PointerEvent,
-    signal: Ferrsign1<UIViewportLayerInputEventData>,
-  ): { x: number; y: number } | null {
-    // Relative to the viewport, not to event.target: an HTML element over the canvas (a store
-    // button, an ad network overlay) would shift the position by its own offset
+  private readonly onPointerMove = (event: PointerEvent): void => {
+    const pressed = event.buttons !== 0;
+    const position = this.mapPointer(event, !pressed);
+    if (position !== null) {
+      this.movePointer(position.x, position.y, event.pointerId, pressed);
+    } else if (!pressed) {
+      this.cancelPointer(event.pointerId);
+    }
+  };
+
+  private readonly onPointerUp = (event: PointerEvent): void => {
+    const position = this.mapPointer(event, false);
+    if (position !== null) {
+      this.releasePointer(position.x, position.y, event.pointerId, event.pointerType === "mouse");
+    }
+  };
+
+  private readonly onPointerCancel = (event: PointerEvent): void => {
+    this.cancelPointer(event.pointerId);
+  };
+
+  /**
+   * Position of a window pointer event in layer coordinates, relative to the viewport
+   * @param insideOnly Whether a pointer outside the viewport is ignored
+   * @returns Null while the viewport has no size, or for an ignored pointer
+   */
+  private mapPointer(event: PointerEvent, insideOnly: boolean): Vector2Like | null {
+    /*
+     * Relative to the viewport, not to event.target, since an HTML element over the canvas (a
+     * store button, an ad network overlay) would shift the position by its own offset
+     */
     const viewport = this.viewportInternal;
-    if (viewport.width <= 0 || viewport.height <= 0 || !isUIModeInteractive(this.mode)) {
+    if (viewport.width <= 0 || viewport.height <= 0) {
       return null;
     }
-    // A new object: a signal handler may cause another pointer event before it is passed on
-    const position = viewport.toLocal(event.clientX, event.clientY, { x: 0, y: 0 });
-    // Reading the box may have resized the viewport
+    const position = viewport.toLocal(event.clientX, event.clientY, TEMP_POSITION);
+    /* Reading the box may have resized the viewport */
     if (viewport.width <= 0 || viewport.height <= 0) {
+      return null;
+    }
+    if (
+      insideOnly &&
+      (position.x < 0 ||
+        position.y < 0 ||
+        position.x > viewport.width ||
+        position.y > viewport.height)
+    ) {
       return null;
     }
     position.x *= this.width / viewport.width;
     position.y *= this.height / viewport.height;
-    signal.emit({ x: position.x, y: position.y, identifier: event.pointerId, layer: this });
-    // A handler may have turned input off or destroyed the layer
-    if (this.destroyed || !isUIModeInteractive(this.mode)) {
-      return null;
-    }
     return position;
   }
 }

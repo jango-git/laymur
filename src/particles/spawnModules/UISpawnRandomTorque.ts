@@ -11,11 +11,7 @@ import {
 } from "../miscellaneous/miscellaneous.js";
 import { UISpawnModule } from "./UISpawnModule.js";
 
-/**
- * Assigns random angular velocity to particles.
- *
- * Torque (rotation speed) is chosen uniformly from the specified range.
- */
+/** Assigns each particle an angular velocity picked uniformly from a range */
 export class UISpawnRandomTorque extends UISpawnModule<{
   builtin: "Matrix4";
 }> {
@@ -23,7 +19,7 @@ export class UISpawnRandomTorque extends UISpawnModule<{
   private torqueInternal: UIRange;
 
   /**
-   * @param torque - Angular velocity range in radians/second. Accepts number, tuple, or range object
+   * @param torque - Angular velocity range in radians/second
    */
   constructor(torque: UIRangeConfig = { min: -Math.PI, max: Math.PI }) {
     super();

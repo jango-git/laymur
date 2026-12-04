@@ -10,8 +10,6 @@ export class UIResizePolicyFixedWidth extends UIResizePolicy {
   private fixedWidthSquareInternal: number | null;
 
   /**
-   * Creates fixed width resize policy.
-   *
    * @param fixedWidthLandscape - Target width when landscape
    * @param fixedWidthPortrait - Target width when portrait
    * @param fixedWidthSquare - Target width when square. The portrait rule applies if omitted
@@ -48,7 +46,7 @@ export class UIResizePolicyFixedWidth extends UIResizePolicy {
     return this.fixedWidthPortraitInternal;
   }
 
-  /** Target width when square; null for the portrait rule */
+  /** Target width when square, null for the portrait rule */
   public get fixedWidthSquare(): number | null {
     return this.fixedWidthSquareInternal;
   }
@@ -71,7 +69,7 @@ export class UIResizePolicyFixedWidth extends UIResizePolicy {
     }
   }
 
-  /** Target width when square; null for the portrait rule */
+  /** Target width when square, null for the portrait rule */
   public set fixedWidthSquare(value: number | null) {
     if (value !== null) {
       assertValidPositiveNumber(value, "UIResizePolicyFixedWidth.fixedWidthSquare");

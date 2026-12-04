@@ -9,10 +9,7 @@ import type { UIPaintBox } from "./UIPaint.Internal.js";
 export class UILinearGradient extends UIGradient {
   private readonly options: UILinearGradientOptions;
 
-  /**
-   * @param stops Color stops, at least one
-   * @param options Start and end in fractions of the filled box
-   */
+  /** @param options Start and end in fractions of the filled box */
   constructor(stops: readonly UIGradientStop[], options: Partial<UILinearGradientOptions> = {}) {
     super(stops);
     this.options = { ...LINEAR_GRADIENT_DEFAULT_OPTIONS, ...options };

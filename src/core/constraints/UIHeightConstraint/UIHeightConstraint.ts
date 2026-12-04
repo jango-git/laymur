@@ -7,15 +7,12 @@ import type { UIHeightConstraintOptions } from "./UIHeightConstraint.Internal.js
 
 /** Fixes element height to constant value */
 export class UIHeightConstraint extends UISingleParameterConstraint {
-  /** Solver constraint descriptor */
   protected override readonly constraint: number;
 
-  /** Current height value */
   private heightInternal: number;
 
   /**
-   * @param element Element to constrain
-   * @param options Height configuration. Defaults to element's current height.
+   * @param options Height configuration. Without a height, the current height of the element.
    */
   constructor(
     public readonly element: UIPlaneElement & UILayerElement,
@@ -43,7 +40,6 @@ export class UIHeightConstraint extends UISingleParameterConstraint {
     return this.heightInternal;
   }
 
-  /** Updates height */
   public set height(value: number) {
     assertNotDestroyed(this, "constraint", "UIHeightConstraint.height");
     assertValidPositiveNumber(value, "UIHeightConstraint.height");

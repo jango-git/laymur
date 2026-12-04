@@ -6,11 +6,10 @@ import type { UIMaskOptions, UIMaskProgram } from "./UIMask.Internal.js";
 export enum UIMaskShape {
   /** Rectangle, optionally with rounded corners (see `radius`) */
   RECTANGLE = 0,
-  /** Ellipse inscribed into the rectangle; a circle when the rectangle is a square */
+  /** Ellipse inscribed into the rectangle, a circle when the rectangle is a square */
   ELLIPSE = 1,
 }
 
-/** Configuration options for UIShapeMask */
 export interface UIShapeMaskOptions extends UIMaskOptions {
   /** Shape cut out of the source rectangle */
   shape: UIMaskShape;
@@ -34,7 +33,7 @@ export const SHAPE_MASK_DEFAULT_CLIP_INPUT = true;
 
 /**
  * Number of floats in the packed shape mask data:
- * - [0..2] first row of the layer -> mask-local affine map
+ * - [0..2] first row of the affine map from layer to mask-local space
  * - [3..5] second row of that map
  * - [6..9] half width, half height, corner radius, softness (world units)
  * - [10] mode: shape + 2 when inverted
@@ -81,7 +80,7 @@ export const SHAPE_MASK_PROGRAM: UIMaskProgram = {
 
 /**
  * Signed distance from a mask-local point to the shape boundary, negative inside. Matches the
- * GLSL laymurMaskDistance in sign; for the ellipse neither is the exact distance.
+ * GLSL laymurMaskDistance in sign. For the ellipse neither is the exact distance.
  */
 export function computeMaskDistance(
   localX: number,
@@ -97,7 +96,7 @@ export function computeMaskDistance(
     }
     const nx = localX / halfWidth;
     const ny = localY / halfHeight;
-    // The input test only needs the sign; the smaller axis keeps the units sensible
+    /* Scaled by the smaller semi-axis to stay near world units. The input test reads only the sign. */
     return (Math.sqrt(nx * nx + ny * ny) - 1) * Math.min(halfWidth, halfHeight);
   }
 

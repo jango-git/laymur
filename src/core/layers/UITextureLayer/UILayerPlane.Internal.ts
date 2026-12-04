@@ -1,6 +1,5 @@
-/** Configuration for layer plane */
 export interface UILayerPlaneOptions {
-  /** Width in scene units; the height follows the aspect of the layer */
+  /** Width in scene units. The height follows the aspect of the layer. */
   width: number;
 }
 

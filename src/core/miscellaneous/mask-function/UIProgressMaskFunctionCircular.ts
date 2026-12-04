@@ -12,8 +12,6 @@ export class UIProgressMaskFunctionCircular extends UIProgressMaskFunction {
   private inverseDirectionInternal: boolean;
 
   /**
-   * Creates circular mask function.
-   *
    * @param startAngle - Angle the fill starts from, in radians
    * @param inverseDirection - Whether to fill clockwise instead of counter-clockwise
    */
@@ -39,7 +37,7 @@ export class UIProgressMaskFunctionCircular extends UIProgressMaskFunction {
     assertValidNumber(value, "UIProgressMaskFunctionCircular.startAngle");
     if (this.startAngleInternal !== value) {
       this.startAngleInternal = value;
-      this.dirtyInternal = true;
+      this.markChanged();
     }
   }
 
@@ -47,7 +45,7 @@ export class UIProgressMaskFunctionCircular extends UIProgressMaskFunction {
   public set inverseDirection(value: boolean) {
     if (this.inverseDirectionInternal !== value) {
       this.inverseDirectionInternal = value;
-      this.dirtyInternal = true;
+      this.markChanged();
     }
   }
 

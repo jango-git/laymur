@@ -1,17 +1,12 @@
 import { assertValidPositiveNumber } from "../../miscellaneous/asserts.js";
 import type { UISingleParameterConstraintOptions } from "../UISingleParameterConstraint/UISingleParameterConstraint.Internal.js";
 
-/** Proportion constraint options */
 export interface UIProportionConstraintOptions extends UISingleParameterConstraintOptions {
-  /** Proportion multiplier (size of A * proportion = size of B) */
+  /** Multiplier in size of A * proportion = size of B. Default: 1. */
   proportion: number;
 }
 
-/**
- * Validates the given proportion constraint options.
- * @param options Options to validate
- * @throws If the proportion is not a positive number
- */
+/** Outside production builds, throws if the proportion is not a positive number. */
 export function assertValidProportionConstraintOptions(
   options: Partial<UIProportionConstraintOptions>,
 ): void {
