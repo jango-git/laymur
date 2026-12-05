@@ -9,23 +9,18 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/laymur"><img src="https://img.shields.io/npm/v/laymur.svg" alt="npm version"></a>
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
-  <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-%5E5.8.0-blue" alt="TypeScript"></a>
-  <a href="https://threejs.org/"><img src="https://img.shields.io/badge/Three.js-0.157.0--0.187.0-green" alt="Three.js"></a>
 </p>
 
 ## Features
 
-- **Cassowary solver** - constraint-based layouts via `@lume/kiwi`
-- **Orientation-aware** - define portrait, landscape and optional square rules in one layout, solver toggles automatically
-- **Micro-transforms** - transforms (scale, rotation, offset) that bypass the solver; input follows them
-- **Masks** - shader masks from analytic shapes (rectangle, rounded rectangle, ellipse) or from textures and atlas frames, with soft edges
-- **Text effects** - gradient fills, stacked outlines, shadows and glows, drawn at screen resolution
-- **Color adjustment** - per-element hue/saturation/lightness and additive blend mode
-- **Resize policies** - Cover, Fit, FixedHeight, FixedWidth, Cross strategies
-- **Layers in the scene** - a layer drawn into a texture for any mesh, or straight into the 3D scene among its objects, with input from the page
-- **Three.js objects as elements** - meshes and skeletons of your own laid out by constraints, ordered and masked with the other elements
-- **Modular particles** - separate `laymur/particles` entry point, import only if needed
-- **Debug overlay** - separate `laymur/debug` entry point, constraint visualization
+- **Constraint layout** - elements are placed by linear relations to each other and to the screen, with priorities and inequalities, instead of a box model.
+- **Portrait, landscape and square in one layout** - each rule can be limited to orientations, and the layout switches as the screen turns.
+- **Text effects** - gradient fills, stacked outlines, shadows and glows, redrawn at the screen resolution so text stays sharp at any size.
+- **Masks without draw call cost** - soft-edged shape and texture masks that keep masked elements batched.
+- **Three.js content inside the UI** - meshes and skeletons laid out as elements, and 3D scenes drawn into an element.
+- **UI inside the 3D scene** - a layout drawn onto a mesh or straight into the scene among its objects, with input from the page.
+- **Particles in the UI** - an emitter drawn among the elements, in layer units.
+- **Constraint debugging** - constraints with their measured values drawn over the layer, and an exploded view of the draw order.
 
 ## Installation
 
@@ -33,14 +28,17 @@
 npm install laymur
 ```
 
-Peer Dependencies:
+| Peer dependency      | Version            | Needed for              |
+| -------------------- | ------------------ | ----------------------- |
+| `three`              | >=0.157.0 <0.188.0 | everything              |
+| `@lume/kiwi`         | ^0.4.4             | everything              |
+| `ferrsign`           | ^0.0.6             | everything              |
+| `fast-simplex-noise` | ^4.0.0             | `laymur/particles` only |
 
-- `three` (>=0.157.0 <0.188.0)
-- `@lume/kiwi` (^0.4.4)
-- `ferrsign` (^0.0.4)
-- `fast-simplex-noise` (^4.0.0) - only required when using `laymur/particles`
+Laymur is published as ES modules only and draws with `WebGLRenderer`. It runs on WebGL2, and on
+WebGL1 with three releases that still support it (below r163).
 
-### Development checks
+### Bundling
 
 Laymur validates arguments (finite numbers, ranges, destroyed objects) unless
 `process.env.NODE_ENV` is `"production"`. A bundler replaces that expression with a string, and
@@ -50,8 +48,8 @@ the minifier then removes the checks from the production build:
 - esbuild: `--define:process.env.NODE_ENV='"production"'`.
 - Rollup: `@rollup/plugin-replace` with `"process.env.NODE_ENV": JSON.stringify("production")`.
 
-Without a bundler (an import map, a CDN), `process` does not exist: define it before importing
-laymur.
+Without a bundler (an import map, a CDN), `process` does not exist. Define it before importing
+laymur:
 
 ```html
 <script>
@@ -59,21 +57,67 @@ laymur.
 </script>
 ```
 
-### Private members
-
-The published code prefixes the names of class members outside the API with `_private_`, for
-example `_private_versionInternal`. A minifier does not shorten property names unless told which
-ones are safe, so give it the prefix:
+The published code prefixes the names of class members outside the API with `_private_`. A
+minifier does not shorten property names unless told which ones are safe, so give it the prefix:
 
 - terser: `mangle: { properties: { regex: /^_private_/ } }`
 - esbuild: `--mangle-props=^_private_`
 
-With the rule the minified library is about 28% smaller than without it. The type declarations
-keep the names of the sources.
+With the rule the minified core is about 29% smaller, and about 9% smaller after gzip.
 
-## Core Concepts
+## Quick start
 
-### 1. Layers & Elements
+A button centered 200 units above the bottom edge of the screen, logging a click. The layer is
+1080 units high in landscape and 1920 in portrait, whatever the screen resolution.
+
+```typescript
+import {
+  UIHorizontalDistanceConstraint,
+  UIImage,
+  UIMode,
+  UIResizePolicyFixedHeight,
+  UIVerticalDistanceConstraint,
+  UIViewportLayer,
+} from "laymur";
+
+const layer = new UIViewportLayer({
+  mode: UIMode.INTERACTIVE,
+  resizePolicy: new UIResizePolicyFixedHeight(1080, 1920),
+});
+
+const button = new UIImage(layer, buttonTexture, { mode: UIMode.INTERACTIVE });
+new UIHorizontalDistanceConstraint(layer, button, { anchorA: 0.5, anchorB: 0.5 });
+new UIVerticalDistanceConstraint(layer, button, { anchorA: 0, anchorB: 0, distance: 200 });
+
+button.signalPointerClicked.on(() => {
+  console.log("Button clicked");
+});
+
+// Every frame, after the scene
+renderer.render(scene, camera);
+layer.render(renderer, deltaTime);
+```
+
+- `buttonTexture` is a loaded three.js texture. The button takes its size in pixels.
+- Without `UIMode.INTERACTIVE` on both the layer and the button the click does not arrive, see
+  [Input](#input).
+- The layer follows the window size and draws over the scene by itself.
+
+## Contents
+
+- [Layers](#layers)
+- [Constraints](#constraints)
+- [Elements](#elements)
+- [Text and graphics](#text-and-graphics)
+- [Input](#input)
+- [Micro-transforms](#micro-transforms)
+- [Masks](#masks)
+- [Particles](#particles)
+- [Debug](#debug)
+- [Compiling ahead](#compiling-ahead)
+- [Extending](#extending)
+
+## Layers
 
 All UI elements attach to a layer. The kinds of layer differ only in where they draw:
 
@@ -84,50 +128,125 @@ All UI elements attach to a layer. The kinds of layer differ only in where they 
 | `UIWorldLayer`    | straight into a scene of yours, see [World layers](#world-layers) |
 
 ```typescript
-import { UIViewportLayer, UIImage, UIMode, UIResizePolicyFixedHeight } from "laymur";
+import { UIMode, UIResizePolicyFixedHeight, UIViewportLayer } from "laymur";
 
 const layer = new UIViewportLayer({
   name: "MainHUD",
-  mode: UIMode.VISIBLE,
+  mode: UIMode.INTERACTIVE,
   resizePolicy: new UIResizePolicyFixedHeight(1080, 1920),
 });
 ```
 
-The layer covers the whole window by default. For a canvas that does not fill the window (an editor preview, a page with margins), pass the area it covers; the layer then takes its size and the origin of input positions from that element:
+- `UIMode.HIDDEN` neither draws a layer nor lets it take input. For input see [Input](#input).
+- Layer coordinates start at the bottom left corner, y pointing up.
+
+### Viewport area
+
+A `UIViewportLayer` covers the whole window by default. For a canvas that does not fill the
+window (an editor preview, a page with margins), pass the area it covers. The layer then takes its
+size and the origin of input positions from that element:
 
 ```typescript
 import { UIElementViewport, UIViewportLayer } from "laymur";
 
 const viewport = new UIElementViewport(renderer.domElement);
 const layer = new UIViewportLayer({ viewport });
-// The viewport belongs to the caller and may serve several layers: destroy it after them
+// The viewport belongs to the caller and may serve several layers. Destroy it after them.
 ```
 
-A layer is landscape when wider than high, and portrait otherwise. It is square only when given the aspects, width divided by height, it counts as square:
+### Resize policies
+
+A resize policy turns the size of the viewport in pixels into the size of a `UIViewportLayer` in
+layer units. Constraints work in layer units, so the policy decides how much of the layout fits on
+a screen.
 
 ```typescript
+import { UIResizePolicyCross, UIViewportLayer } from "laymur";
+
+// 1920 units wide in landscape, 1920 units high in portrait
+const policy = new UIResizePolicyCross(1920, 1920);
+const layer = new UIViewportLayer({ resizePolicy: policy });
+
+policy.fixedHeightPortrait = 1600;
+```
+
+| Policy                        | Keeps fixed                                                 |
+| ----------------------------- | ----------------------------------------------------------- |
+| `UIResizePolicyFixedHeight`   | the layer height, a value per orientation                   |
+| `UIResizePolicyFixedWidth`    | the layer width, a value per orientation                    |
+| `UIResizePolicyCross`         | the longer side: width in landscape, height in portrait     |
+| `UIResizePolicyCrossInverted` | the shorter side: height in landscape, width in portrait    |
+| `UIResizePolicyCover`         | a rectangle that covers the layer, the layer cut out of it  |
+| `UIResizePolicyFit`           | a rectangle that fits inside the layer, the layer around it |
+| `UIResizePolicyNone`          | one layer unit per pixel of the viewport, the default       |
+
+- The policies with a value per orientation take an optional value for the square orientation.
+  Without it a square layer is scaled by the portrait rule.
+- A change of a policy parameter resizes every layer using it on its next frame.
+
+### Orientations
+
+A layer is landscape when wider than high, and portrait otherwise. It is square only when given
+the aspects, width divided by height, it counts as square:
+
+```typescript
+import { UIResizePolicyFixedHeight, UIViewportLayer } from "laymur";
+
 const layer = new UIViewportLayer({
   squareAspectRange: { min: 0.8, max: 1.25 },
   resizePolicy: new UIResizePolicyFixedHeight(1080, 1920, 1440),
 });
 ```
 
-Inside the range, constraints for only landscape or only portrait are disabled, so the layout needs rules for the square orientation. Resize policies take an optional square target, and without it a square layer is scaled like a portrait one.
+Inside the range, constraints for only landscape or only portrait are disabled, so the layout
+needs rules for the square orientation. See [Orientations of constraints](#orientations-of-constraints).
 
-Each frame `render` fires `signalUpdating` with the time since the previous frame, then `signalSynchronizing`, then `signalPreparing` with the renderer, and then draws. A hidden layer fires none of them.
+### Frame order
 
-- State changes on `signalUpdating`, and elements write it into the scene on `signalSynchronizing`, so a change made by any handler is drawn on the same frame.
-- An object of your own drawn with the layer catches up on `signalSynchronizing`.
-- Work that needs the renderer, such as drawing into a render target an element shows, goes to `signalPreparing`.
-- `update(deltaTime)` fires the first two signals without drawing and without a renderer.
+`render(renderer, deltaTime)` draws a layer, once per frame. It fires `signalUpdating` with the
+time since the previous frame, then `signalSynchronizing`, then `signalPreparing` with the
+renderer, and then draws. A hidden layer fires none of them.
 
-Every layer fires `signalPointerPressed`, `signalPointerMoved`, `signalPointerReleased` and `signalPointerCancelled` for each pointer event it takes, in layer coordinates and before its elements see it. Events from the page and from the pointer methods count alike. A cancel carries the last position the layer saw.
+- State changes on `signalUpdating`, and elements write it into the scene on
+  `signalSynchronizing`, so a change made by any handler is drawn on the same frame.
+- Update objects of your own drawn with the layer on `signalSynchronizing`.
+- Work that needs the renderer, such as drawing into a render target an element shows, goes to
+  `signalPreparing`.
+- `update(deltaTime)` fires the first two signals without drawing and without a renderer, so a
+  layout can be checked without one.
 
-A layer drawn into a render target, as by a postprocessing composer, writes linear color there by default, as three.js materials do, and the composer converts it. For a render target your code shows without conversion, pass `colorOutput: UIColorOutput.SRGB`. The layer then writes sRGB color, and three.js objects of your own drawn on it go into a [`UIObjectElement`](#threejs-objects-as-elements), which makes their materials write sRGB color too.
+### Color output
 
-#### Texture layers
+A layer drawn into a render target, as by a postprocessing composer, writes linear color there by
+default, as three.js materials do, and the composer converts it. For a render target your code
+shows without conversion, pass `colorOutput: UIColorOutput.SRGB` to the `UIViewportLayer`. The
+layer then writes sRGB color, and three.js objects of your own drawn on it go into a
+[`UIObjectElement`](#threejs-objects-as-elements), which makes their materials write sRGB color
+too.
 
-`UITextureLayer` is drawn into a texture rather than onto the canvas, to show the layer in the scene: on `UILayerPlane`, or on any mesh with uv coordinates through `UITextureLayerMaterial`. Its size is given in layer units, and the plane width in scene units.
+### Layer opacity
+
+`opacity`, from 0 to 1, fades a layer of any kind. It scales the alpha of each element on its own,
+so where elements overlap the lower ones show through.
+
+```typescript
+layer.opacity = 0.5;
+
+// A texture layer faded as a whole: overlapping elements do not show through
+plane.material.opacity = 0.5;
+```
+
+- Elements with `UITransparencyMode.HASH` are drawn without blending, so they fade dithered.
+- The materials of a `UIObjectElement` follow `opacity`, opaque materials excepted. Animating it
+  compiles no shaders.
+- Objects of your own added through `sceneWrapper` do not follow it. Read `sceneWrapper.opacity`
+  to fade them.
+
+### Texture layers
+
+`UITextureLayer` is drawn into a texture rather than onto the canvas, to show the layer in the
+scene: on `UILayerPlane`, or on any mesh with uv coordinates through `UITextureLayerMaterial`. Its
+size is given in layer units, and the plane width in scene units.
 
 ```typescript
 import { UIImage, UILayerPlane, UITextureLayer } from "laymur";
@@ -142,7 +261,10 @@ panel.render(renderer, deltaTime);
 renderer.render(scene, camera);
 ```
 
-The layer takes no input by itself. On a `UILayerPlane`, [`UIScenePointerInput`](#pointer-input-in-the-scene) passes it the pointer events of the page. To let the scene decide what reaches the layer and what covers it, raycast the scene and pass the hits on in layer coordinates, with the pointer methods every layer has:
+The layer takes no input by itself. On a `UILayerPlane`,
+[`UIScenePointerInput`](#pointer-input-in-the-scene) passes it the pointer events of the page. To
+let the scene decide what reaches the layer and what covers it, raycast the scene and pass the
+hits on in layer coordinates, with the pointer methods every layer has:
 
 ```typescript
 window.addEventListener("pointerdown", (event) => {
@@ -154,17 +276,31 @@ window.addEventListener("pointerdown", (event) => {
 });
 ```
 
-- Moves and releases go to `movePointer(x, y, identifier, pressed)` and `releasePointer(x, y, identifier, hovering)`. A drag that leaves the plane keeps its position from `plane.intersectRay(ray)`, the intersection with the infinite plane of the layer.
-- Call `cancelPointer(identifier)` when a hovering pointer leaves the layer, so that the element under it stops being hovered, and `cancelPointers()` when the window loses focus.
-- The texture is drawn again only on a frame its content changed: anything changed through elements, `sceneWrapper` and the textures of elements, video textures included. Call `invalidate()` for content laymur does not see change, such as a render target your code draws into, shown by a `UIImage`.
-- `pixelsPerUnit` sets the texture resolution and the density text is rasterized at. Seen up close or at a slant, raise it or `anisotropy`. Mipmaps are built on WebGL2, and on WebGL1 only for power-of-two texture sizes.
-- The texture holds what the layer would leave on an sRGB canvas, and on such a canvas a plane facing the camera shows it unchanged. In a scene drawn into a linear render target for postprocessing, semi-transparent edges come out slightly different from a viewport layer, since the layer blends them in sRGB.
-- A hidden or destroyed layer hides its material, whatever `visible` of the material is set to. `plane.destroy()` frees the plane and `material.dispose()` the program of the material, before or after the layer is destroyed.
-- Drawn into a linear render target, the material decodes the texture to linear color.
+- Moves and releases go to `movePointer(x, y, identifier, pressed)` and
+  `releasePointer(x, y, identifier, hovering)`. A drag that leaves the plane keeps its position
+  from `plane.intersectRay(ray)`, the intersection with the infinite plane of the layer.
+- Call `cancelPointer(identifier)` when a hovering pointer leaves the layer, so that the element
+  under it stops being hovered, and `cancelPointers()` when the window loses focus.
+- The texture is drawn again only on a frame its content changed: anything changed through
+  elements, `sceneWrapper` and the textures of elements, video textures included. Call
+  `invalidate()` for content laymur does not see change, such as a render target your code draws
+  into, shown by a `UIImage`.
+- `pixelsPerUnit` sets the texture resolution and the density text is rasterized at. Seen up close
+  or at a slant, raise it or `anisotropy`. Mipmaps are built on WebGL2, and on WebGL1 only for
+  power-of-two texture sizes.
+- The texture holds what the layer would leave on an sRGB canvas, and on such a canvas a plane
+  facing the camera shows it unchanged. In a scene drawn into a linear render target for
+  postprocessing, semi-transparent edges come out slightly different from a viewport layer, since
+  the layer blends them in sRGB.
+- A hidden or destroyed layer hides its material, whatever `visible` of the material is set to.
+  `plane.destroy()` frees the plane and `material.dispose()` the program of the material, before
+  or after the layer is destroyed.
 
-#### World layers
+### World layers
 
-`UIWorldLayer` draws its elements straight into a scene of yours, with no texture. The layer lies in the XY plane of `object`, centered on its origin and facing +Z. It is `worldWidth` scene units wide, and the height follows the aspect of the layer.
+`UIWorldLayer` draws its elements straight into a scene of yours, with no texture. The layer lies
+in the XY plane of `object`, centered on its origin and facing +Z. It is `worldWidth` scene units
+wide, and the height follows the aspect of the layer.
 
 ```typescript
 import { UIImage, UIScenePointerInput, UIWorldLayer } from "laymur";
@@ -189,45 +325,299 @@ It differs from a `UITextureLayer` on a `UILayerPlane` in how it meets the scene
 | Seen up close | at the texture resolution, `pixelsPerUnit` and `anisotropy`   | images at their own resolution, text at `pixelsPerUnit` |
 | Cost          | one more pass, redrawn only on change, and the texture memory | no pass and no texture                                  |
 
-- The elements stand apart along the normal of the plane by their draw order, in a slab at most one layer unit thick. A scene object inside the slab cuts through the layer.
-- The layer is drawn as one block, after the transparent objects of the scene that are outside a `Group` or in a `Group` with a `renderOrder` below 1. It is depth-tested against the scene without writing depth. A transparent object in front of the layer that does not write depth covers it only inside a `Group` whose `renderOrder` is 2 or more.
+- The elements stand apart along the normal of the plane by their draw order, in a slab at most
+  one layer unit thick. A scene object inside the slab cuts through the layer.
+- The layer is drawn as one block, after the transparent objects of the scene that are outside a
+  `Group` or in a `Group` with a `renderOrder` below 1. It is depth-tested against the scene
+  without writing depth. A transparent object in front of the layer that does not write depth
+  covers it only inside a `Group` whose `renderOrder` is 2 or more.
 - A hidden layer leaves its content out of the scene draw.
 - `pixelsPerUnit` sets the density text and canvas-drawn elements are rasterized at.
-- Without `UIScenePointerInput`, pass the hits of your own raycast on with the pointer methods, in layer coordinates from `intersectRay(ray)`.
+- Without `UIScenePointerInput`, pass the hits of your own raycast on with the pointer methods, in
+  layer coordinates from `intersectRay(ray)`.
 
-#### Pointer input in the scene
+### Pointer input in the scene
 
-`UIScenePointerInput` passes the pointer events of the page to a layer shown in the scene: a `UIWorldLayer`, or a `UITextureLayer` given through its `UILayerPlane`. Each event is cast from the camera through the element the scene is drawn into, onto the infinite plane of the layer.
+`UIScenePointerInput` passes the pointer events of the page to a layer shown in the scene: a
+`UIWorldLayer`, or a `UITextureLayer` given through its `UILayerPlane`. Each event is cast from
+the camera through the element the scene is drawn into, onto the infinite plane of the layer.
 
 ```typescript
+import { UIScenePointerInput } from "laymur";
+
 const input = new UIScenePointerInput(plane, camera, renderer.domElement);
 input.camera = otherCamera;
 input.destroy();
 ```
 
-- Presses outside the element are ignored. A pressed pointer is followed anywhere on the page, so a drag that leaves the layer or the element keeps its pointer.
-- Objects of the scene in front of the layer do not stop the events. To test them, raycast the scene yourself instead and pass the hits on with the pointer methods.
-- A hovering pointer that leaves the element or the plane, and a release off the plane, cancel the pointer. A window losing focus cancels all of them.
-- `destroy()` stops listening and cancels the pointers of the layer. The input stops by itself once the layer or the plane is destroyed.
+- Presses outside the element are ignored. A pressed pointer is followed anywhere on the page, so
+  a drag that leaves the layer or the element keeps its pointer.
+- Objects of the scene in front of the layer do not stop the events. To test them, raycast the
+  scene yourself instead and pass the hits on with the pointer methods.
+- A hovering pointer that leaves the element or the plane, and a release off the plane, cancel the
+  pointer. A window losing focus cancels all of them.
+- `destroy()` stops listening and cancels the pointers of the layer. The input stops by itself
+  once the layer or the plane is destroyed.
 
-#### Layer opacity
+## Constraints
 
-`opacity`, from 0 to 1, fades a layer of any kind. It scales the alpha of each element on its own, so where elements overlap the lower ones show through.
+A constraint is a linear relation between the positions and sizes of elements and of the layer.
+The solver finds the layout that satisfies the required constraints and as many of the others as
+their priorities allow.
 
 ```typescript
-layer.opacity = 0.5;
+import {
+  UIAspectConstraint,
+  UIHorizontalDistanceConstraint,
+  UIHorizontalProportionConstraint,
+  UIOrientation,
+  UIPriority,
+  UIRelation,
+  UIVerticalDistanceConstraint,
+  UIVerticalProportionConstraint,
+} from "laymur";
 
-// A texture layer faded as a whole: overlapping elements do not show through
-plane.material.opacity = 0.5;
+// Keep the aspect of the texture
+new UIAspectConstraint(logo);
+
+// Centered horizontally, top edge 80 units below the top of the layer
+new UIHorizontalDistanceConstraint(layer, logo, { anchorA: 0.5, anchorB: 0.5 });
+new UIVerticalDistanceConstraint(layer, logo, { anchorA: 1, anchorB: 1, distance: -80 });
+
+// 40% of the layer height in landscape
+new UIVerticalProportionConstraint(layer, logo, {
+  proportion: 0.4,
+  orientation: UIOrientation.HORIZONTAL,
+  priority: UIPriority.P1,
+});
+
+// 30% in portrait and square
+new UIVerticalProportionConstraint(layer, logo, {
+  proportion: 0.3,
+  orientation: UIOrientation.VERTICAL | UIOrientation.SQUARE,
+});
+
+// At most 80% of the layer width
+new UIHorizontalProportionConstraint(layer, logo, {
+  proportion: 0.8,
+  relation: UIRelation.LESS_THAN,
+});
 ```
 
-- Elements with `UITransparencyMode.HASH` are drawn without blending, so they fade dithered.
-- The materials of a `UIObjectElement` follow `opacity`, opaque materials excepted. Changing it builds no program.
-- Objects of your own added through `sceneWrapper` do not follow it. Read `sceneWrapper.opacity` to fade them.
+| Constraint                                                                 | Relation                                                           |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `UIWidthConstraint`, `UIHeightConstraint`                                  | size of the element equals a value                                 |
+| `UIAspectConstraint`                                                       | width equals height times an aspect                                |
+| `UIHorizontalDistanceConstraint`, `UIVerticalDistanceConstraint`           | anchor on B minus anchor on A equals a distance                    |
+| `UIHorizontalProportionConstraint`, `UIVerticalProportionConstraint`       | size of B equals size of A times a proportion                      |
+| `UIHorizontalInterpolationConstraint`, `UIVerticalInterpolationConstraint` | anchor on C lies between anchors on A and B at factor `t`          |
+| `UICustomConstraint`                                                       | any linear relation, see [Custom constraints](#custom-constraints) |
 
-#### Three.js objects as elements
+- Element A or B can be the layer.
+- Anchors run from 0 to 1 along the axis, left to right and bottom to top, 0.5 being the center.
+- Distances and sizes are in layer units. A negative vertical distance goes down.
+- `UIAspectConstraint` without an aspect follows the content of the element: the texture of a
+  `UIImage`, the text of a `UIText` as it rewraps. For other elements it keeps the current ratio.
 
-`UIObjectElement` lays out a three.js object of your own, such as a mesh or a Spine skeleton, as an element. A rectangle of the object, its content rectangle, is mapped onto the element box, so constraints work on the box as on any other element.
+### Priorities
+
+`UIPriority.P0`, the default, is required. `P1` to `P7` are preferences from the strongest to the
+weakest, and a stronger one wins over any number of weaker ones.
+
+- The size an element is created with is a `P6` preference, and its position a `P7` preference,
+  so a constraint at `P5` or above overrides them.
+- Two required constraints that cannot both hold conflict, and the later created one is not
+  applied. A conflict throws in development builds and warns in production builds. `applied`
+  tells whether the solver applies a constraint.
+
+### Relations
+
+`UIRelation.EQUAL` is the default. With `LESS_THAN` or `GREATER_THAN` the distance from A to B, or
+the size of B, is at most or at least the value the constraint gives.
+
+### Orientations of constraints
+
+`orientation` lists the layer orientations a constraint is active in, `UIOrientation.ALWAYS` by
+default. Flags combine with `|`. A layer is square only with a `squareAspectRange`, see
+[Orientations](#orientations).
+
+### Builders
+
+Builders create a group of constraints in one call and return them.
+
+```typescript
+import { UIConstraint2DBuilder, UICoverConstraintBuilder, UIFitConstraintBuilder } from "laymur";
+
+// Both axes at once. A single value applies to both, [h, v] or { h, v } to each.
+UIConstraint2DBuilder.distance(layer, badge, { anchorA: 1, anchorB: 1, distance: [-40, -40] });
+UIConstraint2DBuilder.size(badge, { size: 120 });
+
+// Background covering the layer, cut on the long side
+UICoverConstraintBuilder.build(layer, background);
+
+// Card inside its frame, centered
+UIFitConstraintBuilder.build(frame, card);
+```
+
+| Builder                               | Creates                                                      |
+| ------------------------------------- | ------------------------------------------------------------ |
+| `UIConstraint2DBuilder.size`          | width and height                                             |
+| `UIConstraint2DBuilder.distance`      | horizontal and vertical distance                             |
+| `UIConstraint2DBuilder.proportion`    | horizontal and vertical proportion                           |
+| `UIConstraint2DBuilder.interpolation` | horizontal and vertical interpolation                        |
+| `UICoverConstraintBuilder.build`      | the second element covers the first, like CSS `cover`        |
+| `UIFitConstraintBuilder.build`        | the second element fits inside the first, like CSS `contain` |
+
+The cover and fit builders keep the aspect of the second element unless given
+`keepActiveAspect: false`, and align it by `anchorH` and `anchorV`, 0.5 by default.
+
+### Custom constraints
+
+`UICustomConstraint` relates two linear expressions over the solver variables of elements and of
+the layer: `xVariable`, `yVariable`, `wVariable` and `hVariable`.
+
+```typescript
+import { UICustomConstraint, UIExpression } from "laymur";
+
+// The two buttons together are 600 units wide
+new UICustomConstraint(
+  layer,
+  new UIExpression(0, [
+    [buttonA.wVariable, 1],
+    [buttonB.wVariable, 1],
+  ]),
+  new UIExpression(600),
+);
+```
+
+The constraint copies the expressions. Later changes to them take effect only through `setLHS` and
+`setRHS`.
+
+## Elements
+
+| Element           | Draws                                                                                        |
+| ----------------- | -------------------------------------------------------------------------------------------- |
+| `UIImage`         | a texture or an atlas sprite                                                                 |
+| `UIAnimatedImage` | a sequence of textures or sprites as a flipbook                                              |
+| `UINineSlice`     | a texture stretched with fixed borders                                                       |
+| `UIProgress`      | a texture filled by progress, along a direction or around a center                           |
+| `UIText`          | text, see [Text and graphics](#text-and-graphics)                                            |
+| `UIGraphics`      | vector shapes, see [Text and graphics](#text-and-graphics)                                   |
+| `UIScene`         | a three.js scene rendered into a texture of its own                                          |
+| `UIObjectElement` | a three.js object of yours, see [Three.js objects as elements](#threejs-objects-as-elements) |
+| `UIDummy`         | nothing, a box for layout, input and masks                                                   |
+| `UIAnchor`        | nothing, a point for layout                                                                  |
+
+- Elements are drawn in the order of `zIndex`, 0 by default, and elements with equal values in the
+  order of creation, a later one on top.
+- An element created on a texture is as large as the texture (the first frame of a
+  `UIAnimatedImage`), in pixels divided by the `scale` of an atlas sprite, until constraints size
+  it.
+
+### Textures and atlases
+
+Every element that takes a texture takes a three.js `Texture` or an atlas sprite. A sprite has the
+fields of a frame of a TexturePacker JSON atlas, trimmed and rotated frames included.
+
+```typescript
+import { UIImage } from "laymur";
+
+const icon = new UIImage(layer, {
+  texture: atlasTexture,
+  frame: { x: 2, y: 2, w: 120, h: 96 },
+  rotated: false,
+  spriteSourceSize: { x: 4, y: 0, w: 120, h: 96 },
+  sourceSize: { w: 128, h: 96 },
+});
+
+icon.texture.set(otherSprite);
+```
+
+- Trimmed pixels count in the size of the element, so a trimmed sprite takes the place of the
+  original image.
+- `texture.set()` changes the texture or sprite of an element, and its size with it.
+- A texture is measured when it is given. One whose image is not loaded yet counts as 2 by 2
+  pixels, so load textures first or size the element with constraints.
+
+### Animated images
+
+```typescript
+import { UIAnimatedImage, UIAnimatedImageLoopMode } from "laymur";
+
+const fire = new UIAnimatedImage(layer, fireFrames, {
+  frameRate: 30,
+  loopMode: UIAnimatedImageLoopMode.PING_PONG,
+  playByDefault: true,
+});
+fire.signalFrameChanged.on((frameIndex) => {
+  console.log(frameIndex);
+});
+```
+
+- `timeScale` sets the playback speed, negative for reverse.
+- `frameRate` is 24 and `loopMode` `LOOP` by default.
+
+### Nine-slice
+
+```typescript
+import { UINineSlice } from "laymur";
+
+const panel = new UINineSlice(layer, panelTexture, {
+  sliceBorders: 0.25,
+  sliceRegions: 48,
+});
+```
+
+- `sliceBorders` is the part of the texture each border takes, from 0 to 1. `sliceRegions` is the
+  size of the borders on the element, in layer units, or from 0 to 1 of the element with
+  `regionMode: UINineSliceRegionMode.NORMALIZED`.
+- Both take one value for all sides or a value per side.
+
+### Progress bars
+
+```typescript
+import { UIProgress, UIProgressMaskFunctionCircular } from "laymur";
+
+const timer = new UIProgress(layer, ringTexture, {
+  maskFunction: new UIProgressMaskFunctionCircular(Math.PI / 2),
+  progress: 0,
+});
+timer.progress = 0.75;
+```
+
+- `progress` is 1, full, by default.
+- `UIProgressMaskFunctionDirectional` fills along a direction, `{ x: 1, y: 0 }` (left to right) by
+  default. `UIProgressMaskFunctionCircular` fills around the center from a start angle in radians,
+  counter-clockwise from the right edge, or clockwise with `inverseDirection`.
+
+### 3D scenes in an element
+
+`UIScene` renders a three.js scene into a texture of its own and shows it as an element.
+
+```typescript
+import { UIScene, UISceneUpdateMode } from "laymur";
+
+const preview = new UIScene(layer, {
+  scene: modelScene,
+  camera: modelCamera,
+  updateMode: UISceneUpdateMode.EVERY_FRAME,
+  resolutionFactor: 1,
+});
+```
+
+- `updateMode` decides when the scene is rendered again. The default,
+  `ON_PROPERTIES_CHANGE`, renders when `scene`, `camera` or `updateMode` is set, so an animated
+  scene needs `EVERY_FRAME`, `EVERY_SECOND_FRAME`, or `requestUpdate()` in `MANUAL` mode.
+- `resolutionFactor` scales the texture against the pixels the element covers on the screen, 0.5
+  by default, from 0.1 to 2.
+- The camera aspect does not follow the element. Set it when the element changes its aspect.
+- `samples` sets multisampling of the texture. WebGL1 ignores it.
+
+### Three.js objects as elements
+
+`UIObjectElement` lays out a three.js object of your own, such as a mesh or a Spine skeleton, as an
+element. A rectangle of the object, its content rectangle, is mapped onto the element box, so
+constraints work on the box as on any other element.
 
 ```typescript
 import { UIObjectElement, UIObjectFitMode, UIWidthConstraint } from "laymur";
@@ -236,135 +626,50 @@ const badge = new UIObjectElement(layer, mesh, { fitMode: UIObjectFitMode.CONTAI
 new UIWidthConstraint(badge, { width: 200 });
 ```
 
-- The content rectangle defaults to the bounds of the object in its XY plane when the element is created, and so does the size of the element. `STRETCH` fills the box along each axis, and `CONTAIN` keeps the proportions and centers the rectangle.
-- The object is scaled in its XY plane only, and its Z stays in layer units, so a flat object is expected. A `UIWorldLayer` is at most one layer unit thick, so there the depth of the object is flattened to 1/1024. For a model with lighting and depth, draw it in a `UIScene`.
-- The object is drawn at the place of the element in the draw order, and follows its mode, micro, mask and the [layer opacity](#layer-opacity). Its meshes, lines, points and sprites are drawn one after another in the order of the scene graph, and a `renderOrder` set on them is replaced.
-- Its materials write sRGB color on a layer writing sRGB color, and are clipped by a `UIShapeMask`, materials added later included. Materials that write sRGB color already, as those of Spine skeletons do, take `materialsWriteSRGB: true`. A texture mask, a RawShaderMaterial and a GLSL3 shader throw.
-- This changes the shaders of the materials themselves. A material shared with another object fades and is masked there too, so give the object materials of its own. A material taken out of the object, and every material once the element is destroyed, is drawn as three.js draws it.
-- A layer drawn only on change draws again when the element moves or changes its mode. A change inside the object, such as an animation, needs `layer.invalidate()`.
+- The content rectangle defaults to the bounds of the object in its XY plane when the element is
+  created, and so does the size of the element. `STRETCH` fills the box along each axis, and
+  `CONTAIN` keeps the proportions and centers the rectangle.
+- The object is scaled in its XY plane only, and its Z stays in layer units, so a flat object is
+  expected. A `UIWorldLayer` is at most one layer unit thick, so there the depth of the object is
+  flattened to 1/1024. For a model with lighting and depth, draw it in a `UIScene`.
+- The object is drawn at the place of the element in the draw order, and follows its mode, micro,
+  mask and the [layer opacity](#layer-opacity). Its meshes, lines, points and sprites are drawn
+  one after another in the order of the scene graph, and a `renderOrder` set on them is replaced.
+- Its materials write sRGB color on a layer writing sRGB color, and are clipped by a
+  `UIShapeMask`, materials added later included. Materials that write sRGB color already, as
+  those of Spine skeletons do, take `materialsWriteSRGB: true`. A texture mask, a
+  `RawShaderMaterial` and a GLSL3 shader throw.
+- This changes the shaders of the materials themselves. A material shared with another object
+  fades and is masked there too, so give the object materials of its own. A material taken out of
+  the object, and every material once the element is destroyed, is drawn as three.js draws it.
+- A layer drawn only on change draws again when the element moves or changes its mode. A change
+  inside the object, such as an animation, needs `layer.invalidate()`.
 - The object is not disposed with the element.
 
-### 2. Constraint System
+### Color adjustment
 
-Cassowary-based constraint solver. Supports priorities, element relationships, orientation-specific rules, and inequality relations.
-
-```typescript
-import {
-  UIHorizontalDistanceConstraint,
-  UIVerticalProportionConstraint,
-  UIAspectConstraint,
-  UIOrientation,
-  UIPriority,
-  UIRelation,
-} from "laymur";
-
-// Lock aspect ratio
-new UIAspectConstraint(element);
-
-// Position relative to layer center
-new UIHorizontalDistanceConstraint(layer, element, {
-  anchorA: 0.5,
-  anchorB: 0.5,
-});
-
-// Size as proportion of layer, landscape only
-new UIVerticalProportionConstraint(layer, element, {
-  proportion: 0.4,
-  orientation: UIOrientation.HORIZONTAL,
-  priority: UIPriority.P1,
-});
-
-// Portrait and square
-new UIVerticalProportionConstraint(layer, element, {
-  proportion: 0.3,
-  orientation: UIOrientation.VERTICAL | UIOrientation.SQUARE,
-});
-
-// Max width constraint
-new UIHorizontalProportionConstraint(layer, element, {
-  proportion: 0.8,
-  relation: UIRelation.LESS_THAN,
-});
-```
-
-### 3. Micro-transforms
-
-For animations, use `.micro` - updates visual matrix without triggering the solver.
+Hue, saturation and lightness are values of each element, so elements that differ in them still
+batch together.
 
 ```typescript
-element.micro.scaleX = Math.sin(Date.now() * 0.001) + 1;
-element.micro.rotation += 0.01;
-```
-
-Input follows micro-transforms: a moved, rotated or scaled element is hit where it is drawn. Turn it off for effects where the hit area should stay put, such as shrinking a button while it is pressed:
-
-```typescript
-button.micro.affectsInput = false;
-```
-
-### 4. Masks
-
-A mask follows the rectangle of a source element or of the layer, so it is laid out with constraints. Masks are computed in the shader, so masked elements keep batching together and no stencil buffer is needed. One mask serves any number of elements of the layer of its source, through their `mask` property, and lives as long as its source. `UIShapeMask` cuts an analytic shape, `UITextureMask` takes the shape from a texture.
-
-```typescript
-import { UIDummy, UIMaskShape, UIShapeMask } from "laymur";
-
-// Scroll view: content moves, the viewport stays
-const viewport = new UIDummy(layer);
-const mask = new UIShapeMask(viewport, { radius: 24, softness: 8, padding: 10 });
-for (const item of items) {
-  item.mask = mask;
-}
-
-// Round avatar
-avatar.mask = new UIShapeMask(avatarFrame, { shape: UIMaskShape.ELLIPSE, softness: 2 });
-
-// Tutorial spotlight: taps inside the hole reach the button below the overlay
-dimOverlay.mask = new UIShapeMask(ctaButton, {
-  shape: UIMaskShape.ELLIPSE,
-  inverted: true,
-  softness: 40,
-});
-```
-
-A shape mask also clips input, unless created with `clipInput: false`. Particles are not clipped. A shape mask on a [`UIObjectElement`](#threejs-objects-as-elements) clips the materials of its object.
-
-`UITextureMask` stretches a texture or an atlas frame over the source rectangle the way a `UIImage` of the source size would draw it, and follows the micro transform of the source, rotation and mirroring included. It reads one channel, alpha by default. `threshold` and `softness` remap the mask values. By default the values are taken as they are, and with `softness: 0` the mask cuts at the threshold.
-
-```typescript
-import { UIAnimatedImage, UITextureMask } from "laymur";
-
-const lightning = new UIAnimatedImage(layer, lightningFrames, { playByDefault: true });
-const mask = new UITextureMask(lightning, lightningMaskFrames[0]);
-glow.mask = mask;
-
-// The mask frame changes on the frame the animation does
-lightning.signalFrameChanged.on((frameIndex) => {
-  mask.texture.set(lightningMaskFrames[frameIndex]);
-});
-```
-
-- Elements masked by frames of one texture batch together, and a frame change only updates their instance data. A mask texture of its own puts an element into a batch of its own.
-- Nothing outside the frame is read, so atlas neighbours do not leak in. Bilinear filtering still reaches half a texel past the frame edge, so mask frames need the usual atlas padding or extrusion.
-- The red, green and blue channels of an sRGB texture are decoded only where the hardware supports sRGB. A mask in those channels belongs in a texture without a color space. Alpha is never decoded.
-- Texture masks do not clip input, and a `UIObjectElement` does not take them.
-
-### 5. Color Adjustment
-
-Every element supports per-element color tweaks that run in the shader, independent of the layout solver.
-
-```typescript
-import { UIBlendMode } from "laymur";
+import { UIBlendMode, UITransparencyMode } from "laymur";
 
 element.hue = 180; // hue shift in degrees
 element.saturation = 0.5; // multiplier (1 = unchanged, 0 = grayscale)
 element.lightness = 0.1; // offset (0 = unchanged)
 
-// Additive blending (light accumulation), only affects BLEND transparency
+// Additive blending (light accumulation)
 element.blendMode = UIBlendMode.ADDITIVE;
+
+// Dithered transparency without blending
+element.transparencyMode = UITransparencyMode.HASH;
 ```
 
-### 6. Text and Graphics
+- Hue, saturation and lightness apply to the linear color, so a hue shift does not match the one a
+  color picker shows for the sRGB value.
+- `blendMode` affects only `UITransparencyMode.BLEND`, the default.
+
+## Text and graphics
 
 `UIText` and `UIGraphics` draw on a canvas. Both redraw it at the size the element takes on the
 screen, so they stay sharp on high-DPI screens and when constraints enlarge them.
@@ -398,41 +703,179 @@ panel.drawRoundedRect(0, 0, 300, 200, 24, {
 });
 ```
 
-- Text is laid out in pixels of its style. With `UITextResizeMode.SCALE`, scaling the element with
-  constraints does not change the line breaks. With `BREAK` the text rewraps to the width.
+- Text is a string, a span `{ text, style }` or an array of them. A span style overrides
+  `commonStyle` for its part of the text.
+- Text is laid out in pixels of its style, and wraps at `maxLineWidth`, 1024 by default. With
+  `UITextResizeMode.SCALE`, the default, scaling the element with constraints does not change the
+  line breaks. With `BREAK` the text rewraps to the width.
+- Right-to-left and mixed-direction text is reordered by the direction of its first strong
+  character, or by `direction`.
 - A gradient is laid over the box of what it fills, in fractions of that box from its top left
   corner. For text the box is each line or the whole text (`paintBox`), for a shape its bounds.
 - Strokes stack outward from the glyphs in list order. Shadows are cast by the outlined glyphs,
   the first one on top, and a shadow without an offset is a glow.
+- With `lineBox: UITextLineBox.FONT` the height of a line comes from the font metrics, so texts of
+  one font aligned by an edge share the baseline.
 - `UIGraphics` keeps its shapes until `clear()`. They are drawn in a box as large as the width and
   height the element is created with, y pointing down, and the box is stretched over the element.
-- With `lineBox: UITextLineBox.FONT` the height of a line comes from the font metrics, so texts
-  of one font aligned by an edge share the baseline.
-- A `UIAspectConstraint` without an aspect follows the aspect of the text as it rewraps, and the
-  aspect of the texture of a `UIImage`.
-- Micro transforms do not redraw the canvas.
+- Text enlarged by a micro-transform is not redrawn and blurs. Enlarge it with constraints to
+  keep it sharp.
 
-### 7. Particle System
+## Input
 
-Modular pipeline: Spawn -> Behavior -> Rendering.
+An element takes pointer input in `UIMode.INTERACTIVE` or `UIMode.INTERACTIVE_TRANSPARENT`, on a
+layer in `UIMode.INTERACTIVE`. The default mode of both is `UIMode.VISIBLE`, drawn without input.
+
+```typescript
+import { UIAreaCircle, UIImage, UIMode } from "laymur";
+
+const button = new UIImage(layer, buttonTexture, {
+  mode: UIMode.INTERACTIVE,
+  interactionArea: new UIAreaCircle(0.5, 0.5, 0.5),
+});
+
+button.signalPointerPressed.on(() => {
+  button.micro.scaleX = button.micro.scaleY = 0.9;
+});
+button.signalPointerCancelled.on(() => {
+  button.micro.scaleX = button.micro.scaleY = 1;
+});
+button.signalPointerClicked.on(({ x, y }) => {
+  button.micro.scaleX = button.micro.scaleY = 1;
+  console.log("Clicked at", x, y);
+});
+```
+
+| Signal                   | Fires when a pointer                                  |
+| ------------------------ | ----------------------------------------------------- |
+| `signalPointerPressed`   | is pressed over the element                           |
+| `signalPointerReleased`  | is released over the element                          |
+| `signalPointerClicked`   | pressed on the element is released over it            |
+| `signalPointerCancelled` | pressed on the element ends without a click           |
+| `signalPointerDragged`   | pressed on the element moves, over the element or not |
+| `signalPointerMoved`     | moves over the element                                |
+| `signalPointerEntered`   | enters the element                                    |
+| `signalPointerLeft`      | leaves the element                                    |
+
+- `INTERACTIVE` stops a press from reaching the elements below, and `INTERACTIVE_TRANSPARENT`
+  passes it on.
+- An element that catches a press holds the pointer until it is released, and then exactly one of
+  `signalPointerClicked` and `signalPointerCancelled` follows. A cancel comes after a release
+  outside the element, a cancel by the browser (a system gesture, scrolling, a popup), or the
+  element stopping to take input. Reset there what was started on press.
+- Positions are in layer coordinates.
+- A released touch or pen leaves the element, and a released mouse stays over it.
+- `interactionArea` is the hit shape in coordinates of the element, from (0, 0) at the bottom left
+  to (1, 1) at the top right: `UIAreaRectangle`, the default, `UIAreaRoundedRectangle`,
+  `UIAreaCircle` or `UIAreaPolygon`.
+- Input follows [micro-transforms](#micro-transforms), and a [shape mask](#masks) clips it.
+- Every layer fires `signalPointerPressed`, `signalPointerMoved`, `signalPointerReleased` and
+  `signalPointerCancelled` for each pointer event it takes, in layer coordinates and before its
+  elements see it. A cancel carries the last position the layer saw.
+
+## Micro-transforms
+
+`micro` offsets, scales and rotates an element on top of its layout, without running the solver.
+
+```typescript
+element.micro.scaleX = Math.sin(Date.now() * 0.001) + 1;
+element.micro.rotation += 0.01;
+```
+
+- `x` and `y` offset in layer units, `scaleX` and `scaleY` multiply, `rotation` is in radians.
+- Scale and rotation go around `anchorX` and `anchorY`, from 0 to 1 of the element, its center by
+  default.
+- Input follows micro-transforms, so a moved, rotated or scaled element is hit where it is drawn.
+  Turn it off where the hit area should stay put, such as a button shrinking while pressed:
+
+```typescript
+button.micro.affectsInput = false;
+```
+
+## Masks
+
+A mask follows the rectangle of a source element or of the layer, so it is laid out with
+constraints. Masked elements still batch together, and the renderer needs no stencil buffer. One mask serves any number of elements of the layer of its source,
+through their `mask` property, and lives as long as its source. `UIShapeMask` cuts an analytic
+shape, `UITextureMask` takes the shape from a texture.
+
+```typescript
+import { UIDummy, UIMaskShape, UIShapeMask } from "laymur";
+
+// Scroll view: content moves, the viewport stays
+const viewport = new UIDummy(layer);
+const mask = new UIShapeMask(viewport, { radius: 24, softness: 8, padding: 10 });
+for (const item of items) {
+  item.mask = mask;
+}
+
+// Round avatar
+avatar.mask = new UIShapeMask(avatarFrame, { shape: UIMaskShape.ELLIPSE, softness: 2 });
+
+// Tutorial spotlight: taps inside the hole reach the button below the overlay
+dimOverlay.mask = new UIShapeMask(ctaButton, {
+  shape: UIMaskShape.ELLIPSE,
+  inverted: true,
+  softness: 40,
+});
+```
+
+A shape mask also clips input, unless created with `clipInput: false`. Particles are not clipped.
+A shape mask on a [`UIObjectElement`](#threejs-objects-as-elements) clips the materials of its
+object.
+
+`UITextureMask` stretches a texture or an atlas frame over the source rectangle the way a `UIImage`
+of the source size would draw it, and follows the micro-transform of the source, rotation and
+mirroring included. It reads one channel, alpha by default. `threshold` and `softness` remap the
+mask values. By default the values are taken as they are, and with `softness: 0` the mask cuts at
+the threshold.
+
+```typescript
+import { UIAnimatedImage, UITextureMask } from "laymur";
+
+const lightning = new UIAnimatedImage(layer, lightningFrames, { playByDefault: true });
+const mask = new UITextureMask(lightning, lightningMaskFrames[0]);
+glow.mask = mask;
+
+// The mask frame changes on the frame the animation does
+lightning.signalFrameChanged.on((frameIndex) => {
+  mask.texture.set(lightningMaskFrames[frameIndex]);
+});
+```
+
+- Elements masked by frames of one texture batch together, and a frame change only updates their
+  instance data. A mask texture of its own puts an element into a batch of its own.
+- Nothing outside the frame is read, so atlas neighbours do not leak in. Bilinear filtering still
+  reaches half a texel past the frame edge, so mask frames need the usual atlas padding or
+  extrusion.
+- The red, green and blue channels of an sRGB texture are decoded only where the hardware supports
+  sRGB. A mask in those channels belongs in a texture without a color space. Alpha is never
+  decoded.
+- Texture masks do not clip input, and a `UIObjectElement` does not take them.
+
+## Particles
+
+`UIEmitter` from `laymur/particles` builds each particle from three lists of modules: spawn
+modules set it up when it is born, behavior modules change it every frame, and rendering modules
+draw it.
 
 ```typescript
 import {
+  UIBehaviorDirectionalGravity,
   UIEmitter,
-  UISpawnRectangle,
+  UIRenderingTexture,
   UISpawnRandomLifetime,
   UISpawnRandomScale,
-  UIBehaviorDirectionalGravity,
-  UIRenderingTexture,
+  UISpawnRectangle,
 } from "laymur/particles";
 
-// Unset, a particle lives 1 second at scale 1 (1 px)
+// Unset, a particle lives 1 second at scale 1 (1 layer unit)
 const emitter = new UIEmitter(
   layer,
   [
     new UISpawnRectangle([-500, 0], [500, 0]),
     new UISpawnRandomLifetime([2, 3]), // seconds
-    new UISpawnRandomScale([24, 48], particleTexture), // px, aspect from the texture
+    new UISpawnRandomScale([24, 48], particleTexture), // layer units, aspect from the texture
   ],
   [new UIBehaviorDirectionalGravity({ x: 0, y: 100 })],
   [new UIRenderingTexture(particleTexture)],
@@ -446,11 +889,25 @@ A ring of sparkles drawn without a texture, and a trail that stays on the layer 
 emitter:
 
 ```typescript
+import { UIBlendMode } from "laymur";
+import {
+  UIBehaviorVelocityDamping,
+  UICircleDistribution,
+  UIEmitter,
+  UIEmitterSpace,
+  UIParticleShape,
+  UIRenderingColorOverLife,
+  UIRenderingShape,
+  UISpawnCircle,
+  UISpawnRadialVelocity,
+  UISpawnRandomScale,
+} from "laymur/particles";
+
 const ring = new UIEmitter(
   layer,
   [
     new UISpawnCircle(20, [-Math.PI, Math.PI], UICircleDistribution.EVEN),
-    new UISpawnRadialVelocity(260), // after the shape: reads the spawn position
+    new UISpawnRadialVelocity(260), // after the shape, since it reads the spawn position
     new UISpawnRandomScale(26),
   ],
   [new UIBehaviorVelocityDamping(0.6)],
@@ -468,10 +925,19 @@ trail.play(240);
 Coins that fly into a counter, which counts each one as it lands:
 
 ```typescript
+import {
+  UIBehaviorSeek,
+  UIEmitter,
+  UIEmitterSpace,
+  UIRenderingTexture,
+  UISpawnRandomLifetime,
+  UISpawnRandomVelocity,
+} from "laymur/particles";
+
 const coins = new UIEmitter(
   layer,
   [new UISpawnRandomLifetime([0.9, 1.4]), new UISpawnRandomVelocity([-Math.PI, Math.PI], 300)],
-  [new UIBehaviorSeek(counterPosition, 0.25)], // last: arrives at the end of life
+  [new UIBehaviorSeek(counterPosition, 0.25)], // last, so it arrives at the end of life
   [new UIRenderingTexture(coinTexture)],
   { space: UIEmitterSpace.WORLD },
 );
@@ -482,14 +948,24 @@ coins.signalParticleDied.on((x, y) => {
 coins.burst(20);
 ```
 
-Spawn modules write positions relative to the emitter. In `UIEmitterSpace.WORLD` the emitter then
-places each particle where it was at the particle's moment within the frame, and particle
-positions and the points of behavior modules are layer coordinates. In `LOCAL` space, the default,
-live particles move with the emitter.
+- Spawn modules write positions relative to the emitter. In `UIEmitterSpace.WORLD` the emitter
+  then places each particle where it was at the particle's moment within the frame, and particle
+  positions and the points of behavior modules are layer coordinates. In `LOCAL` space, the
+  default, live particles move with the emitter.
+- Modules run in list order, so a module that reads a value goes after the one that writes it.
+- `play(rate, options)` emits continuously, for `duration` seconds if given, and adds
+  `ratePerDistance`, `burstCount` and `burstInterval`. `burst(count)` and `burstAt(count, x, y)`
+  emit at once, `prewarm(duration)` advances the emitter ahead, `stop()` ends emission and
+  `clear()` removes live particles.
+- Emitters with one `seed` and one sequence of spawns produce the same particles.
+- Frames longer than `maxDeltaTime`, 0.1 seconds by default, are clamped, as after a hidden tab.
 
-### 8. Debug Overlay
+## Debug
 
-`UILayerDebug` draws the constraints of a layer as lines with their measured values, and with `showBounds` a frame around every element as it is drawn, micro included. It follows constraints added and removed later, and shows only constraints enabled in the current orientation.
+`UILayerDebug` from `laymur/debug` draws the constraints of a layer as lines with their measured
+values, and with `showBounds` a frame around every element as it is drawn, micro included. It
+follows constraints added and removed later, and shows only constraints enabled in the current
+orientation.
 
 ```typescript
 import { UIColor } from "laymur";
@@ -508,63 +984,83 @@ const exploded = new UIExplodedViewDebug(layer, { yaw: -0.6, pitch: 0.5, spacing
 exploded.progress = 0.5;
 ```
 
-- Every kind of constraint is shown by default, and the frames are not. Constraints are drawn in cyan and frames in magenta unless `colors` sets a kind.
-- The whole overlay takes two draw calls. A texture layer draws again only on a frame a shown value changed.
+- Every kind of constraint is shown by default, and the frames are not. Constraints are drawn in
+  cyan and frames in magenta unless `colors` sets a kind.
+- The whole overlay takes two draw calls. A texture layer draws again only on a frame a shown
+  value changed.
 - `destroy()` removes the overlay, and destroying the layer does too.
 
-`UIExplodedViewDebug` shows the layer at an angle, with its elements moved apart by their draw order. With `showBounds` the frames stand at the level of their elements, so the two together show which element covers which.
+`UIExplodedViewDebug` shows the layer at an angle, with its elements moved apart by their draw
+order. With `showBounds` the frames stand at the level of their elements, so the two together show
+which element covers which.
 
-- `progress` runs from 0, the layer as it is, to 1, the full angle and `spacing`, and can be animated.
-- The layer takes no input while `progress` is above 0, since the elements are not where the pointers see them. Its mode stays as the application set it.
+- `progress` runs from 0, the layer as it is, to 1, the full angle and `spacing`, and can be
+  animated.
+- The layer takes no input while `progress` is above 0, since the elements are not where the
+  pointers see them. Its mode stays as the application set it.
 - `destroy()` shows the layer as it is again.
 - A `UIWorldLayer` has no view of its own to turn, and `UIExplodedViewDebug` throws for it.
 
-### 9. Compiling Ahead
+## Compiling ahead
 
-Shader programs are built on the first frame an element is drawn in, and that frame can stall. `compile()` builds them ahead, for example behind a loading screen:
+Shader programs are built on the first frame an element is drawn in, and that frame can stall.
+`compile()` builds them ahead, for example behind a loading screen:
 
 ```typescript
 await layer.compile(renderer);
 ```
 
-It covers every element of the layer, hidden ones and a hidden layer included, and the scene a `UIScene` draws into its texture. It draws nothing.
+It covers every element of the layer, hidden ones and a hidden layer included, and the scene a
+`UIScene` draws into its texture. It draws nothing.
 
-- Programs depend on the state of the renderer. Call `compile()` with the render target, color space and tone mapping the layer is drawn with. A texture layer compiles for its own texture.
-- A `UIWorldLayer` compiles for the lights and fog of the scene its `object` is in, from three r158 on. Add the object to the scene first. On r157 lit materials of a `UIObjectElement` are built again on their first frame.
-- Programs are built for the current state of the elements. A mask added later, another mask function of a `UIProgress` or another transparency mode builds a program on its next frame.
-- On three r157 `compile()` builds the programs synchronously and stalls until they are built. From r158 it waits without stalling.
-- Without `KHR_parallel_shader_compile` a program still stalls its first frame until the driver finishes it.
-- Turn `renderer.debug.checkShaderErrors` off in production. With it on, three reads the logs of every program it builds.
-- Three deletes a program together with the last material using it. Once every element of one kind is destroyed, the next such element builds it again.
+- Programs depend on the state of the renderer. Call `compile()` with the render target, color
+  space and tone mapping the layer is drawn with. A texture layer compiles for its own texture.
+- A `UIWorldLayer` compiles for the lights and fog of the scene its `object` is in, from three r158
+  on. Add the object to the scene first. On r157 lit materials of a `UIObjectElement` are built
+  again on their first frame.
+- Programs are built for the current state of the elements. A mask added later, another mask
+  function of a `UIProgress` or another transparency mode builds a program on its next frame.
+- On three r157 `compile()` builds the programs synchronously and stalls until they are built.
+  From r158 it waits without stalling.
+- Without `KHR_parallel_shader_compile` a program still stalls its first frame until the driver
+  finishes it.
+- Turn `renderer.debug.checkShaderErrors` off in production. With it on, three reads the logs of
+  every program it builds.
+- Three deletes a program together with the last material using it. Once every element of one
+  kind is destroyed, the next such element builds it again.
 
-An element of your own whose scene objects appear on its first frame creates them in a `signalCompiling` handler, for the current state and without advancing in time. A scene it draws apart from the layer goes to `compileScene` of the handler argument.
+## Extending
 
-## API Overview
+| Base class               | Subclass for                                    | Implement                                                                         |
+| ------------------------ | ----------------------------------------------- | --------------------------------------------------------------------------------- |
+| `UIElement`              | an element drawn as a quad                      | a GLSL source defining `vec4 draw()`, reading `p_uv` and properties as `p_<name>` |
+| `UIDrawnElement`         | an element with objects of its own in the scene | `onUpdate`, `onSynchronize`, `onCompile`                                          |
+| `UIResizePolicy`         | a scaling rule                                  | `calculateScale(width, height, orientation)`, returning layer units per pixel     |
+| `UIArea`                 | a hit shape                                     | `contains(x, y)` in coordinates of the element, 0 to 1                            |
+| `UIProgressMaskFunction` | a progress fill                                 | a GLSL source defining `float calculateMask()`                                    |
+| `UISpawnModule`          | a spawn module                                  | `requiredProperties` and `spawn`                                                  |
+| `UIBehaviorModule`       | a behavior module                               | `requiredProperties` and `update`                                                 |
+| `UIRenderingModule`      | a rendering module                              | `requiredUniforms` and a GLSL `source` defining `vec4 draw()`                     |
 
-Most commonly used exports (not exhaustive):
+- Elements of one `UIElement` subclass that share the source and textures batch together.
+  Textures are uniforms and other properties are per instance, updated through
+  `sceneWrapper.setProperties`.
+- A subclass calls `markChanged()` when a parameter of its policy or mask function changes, so the
+  layers using it update on their next frame.
+- The colors of all rendering modules of an emitter are multiplied.
+- An element whose scene objects appear on its first frame creates them in a `signalCompiling`
+  handler, for the current state and without advancing in time. A scene it draws apart from the
+  layer goes to `compileScene` of the handler argument.
 
-### Core
+## Development
 
-UIViewportLayer, UITextureLayer, UILayerPlane, UITextureLayerMaterial, UIWorldLayer, UIScenePointerInput, UIObjectElement, UIImage, UIAnimatedImage, UIText, UIGraphics, UINineSlice, UIProgress, UIShapeMask, UITextureMask, UILinearGradient, UIRadialGradient
-
-### Constraints
-
-UIAspectConstraint, UIHorizontalDistanceConstraint, UIVerticalDistanceConstraint, UIHorizontalProportionConstraint, UIVerticalProportionConstraint, UICoverConstraintBuilder, UIFitConstraintBuilder
-
-### Extension Points
-
-UIElement, UIDrawnElement, UIFixedSizeLayer, UIArea, UIGradient, UIResizePolicy, UIViewport, UIProgressMaskFunction, UIMask, UIAffineMatrix3
-
-UIRenderingModule, UISpawnModule, UIBehaviorModule (laymur/particles)
-
-### Particles (laymur/particles)
-
-UIEmitter, UISpawnRectangle, UISpawnCircle, UISpawnRandomLifetime, UISpawnRadialVelocity, UIBehaviorDirectionalGravity, UIBehaviorVelocityDamping, UIBehaviorScaleOverLife, UIBehaviorAlignToVelocity, UIBehaviorOrbit, UIBehaviorBounce, UIBehaviorSeek, UIRenderingTexture, UIRenderingFlipbook, UIRenderingShape, UIRenderingColorOverLife, UIRenderingRandomColor
-
-### Debug (laymur/debug)
-
-UILayerDebug, UIExplodedViewDebug
+```bash
+npm install
+npm run build
+npm test
+npm run lint
+```
 
 ## License
 
-MIT (c) jango
+[MIT](./LICENSE)
