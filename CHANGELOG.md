@@ -3,6 +3,28 @@
 Every notable change to laymur. Versions follow semver; while the major is 0, a minor release may
 break the API, and patch releases before 0.12.0 sometimes did too. Breaking changes are marked.
 
+## 0.34.0 - 2026-12-11
+
+### Added
+
+- `UITextStyle.letterSpacing` adds space after every letter, in pixels, and a negative value
+  brings letters together. Browsers without `letterSpacing` on a 2D canvas get the letters placed
+  one by one, keeping kerning, emoji sequences and right-to-left order. There, words in scripts
+  whose letters join or combine, such as Arabic and Devanagari, get no letter spacing.
+- `UITextStyle.wordSpacing` widens every space and no-break space, in pixels, in every browser.
+- `UITextStyle.fontVariant`, where `"small-caps"` draws lowercase letters as small capitals.
+- `miterLimit` on the strokes of a text style and of `UIGraphics`.
+
+### Changed
+
+- **Breaking:** `UITextStyle.fontFamily` takes and gives back a name or a list of names in order
+  of preference, typed `UITextFontFamily`. A generic family such as `sans-serif` reaches the
+  canvas as the generic family. Before, it was quoted and taken for a font of that name, so the
+  text was drawn in the default font of the browser.
+- A text outline with `join: "miter"` bevels corners that reach past twice its width, and the auto
+  padding grows to its miter limit. Before, the canvas limit of 10 applied and corners reaching
+  past the padding were cut off. `UIGraphics` keeps the limit of 10.
+
 ## 0.33.0 - 2026-12-04
 
 ### Changed

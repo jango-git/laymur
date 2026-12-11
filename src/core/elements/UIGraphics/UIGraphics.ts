@@ -1,5 +1,9 @@
 import type { UILayer } from "../../layers/UILayer/UILayer.js";
-import { assertValidNonNegativeNumber, assertValidNumber } from "../../miscellaneous/asserts.js";
+import {
+  assertValidNonNegativeNumber,
+  assertValidNumber,
+  assertValidPositiveNumber,
+} from "../../miscellaneous/asserts.js";
 import type { UICanvasRenderingContext2D } from "../../miscellaneous/canvas.js";
 import type { Vector2Like } from "../../miscellaneous/math.js";
 import type { UIPaintBox, UIPaintConfig } from "../../miscellaneous/paint/UIPaint.Internal.js";
@@ -16,6 +20,7 @@ import {
   GRAPHICS_DEFAULT_HEIGHT,
   GRAPHICS_DEFAULT_STROKE_CAP,
   GRAPHICS_DEFAULT_STROKE_JOIN,
+  GRAPHICS_DEFAULT_STROKE_MITER_LIMIT,
   GRAPHICS_DEFAULT_WIDTH,
 } from "./UIGraphics.Internal.js";
 
@@ -229,6 +234,7 @@ export class UIGraphics extends UICanvasElement {
         context.strokeStyle = toCanvasPaint(context, shape.stroke.paint, strokeBox);
         context.lineWidth = shape.stroke.width;
         context.lineJoin = shape.stroke.join;
+        context.miterLimit = shape.stroke.miterLimit;
         context.lineCap = shape.stroke.cap;
         context.stroke();
       }
@@ -243,6 +249,9 @@ export class UIGraphics extends UICanvasElement {
     const { fill, stroke } = style;
     if (stroke !== undefined) {
       assertValidNonNegativeNumber(stroke.width, "UIGraphics.style.stroke.width");
+      if (stroke.miterLimit !== undefined) {
+        assertValidPositiveNumber(stroke.miterLimit, "UIGraphics.style.stroke.miterLimit");
+      }
     }
     if (fill === undefined && stroke === undefined) {
       return this;
@@ -259,6 +268,7 @@ export class UIGraphics extends UICanvasElement {
               paint: resolvePaint(stroke.paint),
               width: stroke.width,
               join: stroke.join ?? GRAPHICS_DEFAULT_STROKE_JOIN,
+              miterLimit: stroke.miterLimit ?? GRAPHICS_DEFAULT_STROKE_MITER_LIMIT,
               cap: stroke.cap ?? GRAPHICS_DEFAULT_STROKE_CAP,
             },
     });

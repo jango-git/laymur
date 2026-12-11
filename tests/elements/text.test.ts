@@ -30,6 +30,22 @@ describe("UIText", () => {
     layer.destroy();
   });
 
+  it("widens by its letter spacing after every letter", () => {
+    const { layer, text } = createText("abcd", {
+      commonStyle: { fontSize: FONT_SIZE, letterSpacing: 3 },
+    });
+    expect(text.width).toBe(4 * CHARACTER + 4 * 3);
+    layer.destroy();
+  });
+
+  it("widens every space between words by its word spacing", () => {
+    const { layer, text } = createText("ab cd ef", {
+      commonStyle: { fontSize: FONT_SIZE, wordSpacing: 5 },
+    });
+    expect(text.width).toBe(8 * CHARACTER + 2 * 5);
+    layer.destroy();
+  });
+
   it("grows by its padding", () => {
     const { layer, text } = createText("abcd", { padding: [5, 7] });
     const { text: bare } = createText("abcd");
@@ -108,7 +124,7 @@ describe("UIText", () => {
   });
 
   it("splits no word at a no-break space", () => {
-    const { layer, text } = createText("aaaa bbbb", { maxLineWidth: 5 * CHARACTER });
+    const { layer, text } = createText("aaaa\u00A0bbbb", { maxLineWidth: 5 * CHARACTER });
     const { text: line } = createText("aaaa");
     expect(text.height).toBe(line.height);
     layer.destroy();

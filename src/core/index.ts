@@ -163,7 +163,9 @@ export type { UITextSpanConfig } from "./miscellaneous/text-span/UITextSpan.Inte
 export { UITextSpan } from "./miscellaneous/text-span/UITextSpan.js";
 export type {
   UITextAlign,
+  UITextFontFamily,
   UITextFontStyle,
+  UITextFontVariant,
   UITextFontWeight,
   UITextShadow,
   UITextShadowConfig,

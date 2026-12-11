@@ -713,7 +713,11 @@ panel.drawRoundedRect(0, 0, 300, 200, 24, {
 - A gradient is laid over the box of what it fills, in fractions of that box from its top left
   corner. For text the box is each line or the whole text (`paintBox`), for a shape its bounds.
 - Strokes stack outward from the glyphs in list order. Shadows are cast by the outlined glyphs,
-  the first one on top, and a shadow without an offset is a glow.
+  the first one on top, and a shadow without an offset is a glow. A miter join pads the text by
+  its `miterLimit` times the outline width, so a large limit makes a larger canvas.
+- Browsers without letter spacing on a 2D canvas get `letterSpacing` by placing letters one by
+  one. There, words in scripts whose letters join or combine, such as Arabic and Devanagari, are
+  drawn without it.
 - With `lineBox: UITextLineBox.FONT` the height of a line comes from the font metrics, so texts of
   one font aligned by an edge share the baseline.
 - `UIGraphics` keeps its shapes until `clear()`. They are drawn in a box as large as the width and

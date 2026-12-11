@@ -21,6 +21,11 @@ export interface UIGraphicsStrokeConfig {
   width: number;
   /** How the corners are joined. Miter by default. */
   join?: UILineJoin;
+  /**
+   * With a miter join, how far a corner may reach from the outline, in half line widths. Sharper
+   * corners are beveled. 10 by default.
+   */
+  miterLimit?: number;
   /** How the open ends look. Butt by default. */
   cap?: UILineCap;
 }
@@ -47,6 +52,7 @@ export interface UIGraphicsShape {
     paint: UIPaint;
     width: number;
     join: UILineJoin;
+    miterLimit: number;
     cap: UILineCap;
   };
 }
@@ -57,4 +63,5 @@ export type UIGraphicsCornerRadius = number | readonly [number, number, number, 
 export const GRAPHICS_DEFAULT_WIDTH = 2;
 export const GRAPHICS_DEFAULT_HEIGHT = 2;
 export const GRAPHICS_DEFAULT_STROKE_JOIN = "miter" as const;
+export const GRAPHICS_DEFAULT_STROKE_MITER_LIMIT = 10;
 export const GRAPHICS_DEFAULT_STROKE_CAP = "butt" as const;

@@ -2,16 +2,11 @@ import type { UICanvasRenderingContext2D } from "../../miscellaneous/canvas.js";
 import type { UITextSpan } from "../../miscellaneous/text-span/UITextSpan.js";
 import type { UIResolvedTextStyle } from "../../miscellaneous/text-style/UITextStyle.Internal.js";
 import { UITextStyle } from "../../miscellaneous/text-style/UITextStyle.js";
-import { detectBidiClass, reorderChunksVisually } from "./UIText.Bidi.js";
-import type { UIChunkMetrics, UITextChunk, UITextLine, UITextSize } from "./UIText.Interfaces.js";
+import { detectBidiClass, reorderVisually } from "./UIText.Bidi.js";
+import { applyFontStyle } from "./UIText.Font.js";
+import type { UITextChunk, UITextLine, UITextSize } from "./UIText.Interfaces.js";
 import { UITextLineBox } from "./UIText.Internal.js";
-
-export function applyFontStyle(
-  context: UICanvasRenderingContext2D,
-  textStyle: UIResolvedTextStyle,
-): void {
-  context.font = `${textStyle.fontStyle} ${textStyle.fontWeight} ${textStyle.fontSize}px "${textStyle.fontFamily}"`;
-}
+import { layoutPieces } from "./UIText.Pieces.js";
 
 /**
  * Splits text into words, single whitespace characters and newlines. No-break spaces stay inside
@@ -38,32 +33,39 @@ function ceilOverhang(value: number): number {
 }
 
 /**
- * With `UITextLineBox.FONT` the chunk reaches the ascent and descent of its font, or further
- * where its glyphs do. A browser without font metrics measures the glyphs.
+ * Measures a chunk and lays out the pieces it is drawn in. With `UITextLineBox.FONT` the chunk
+ * reaches the ascent and descent of its font, or further where its glyphs do. A browser without
+ * font metrics measures the glyphs.
+ * @param isRTL Whether the paragraph reads right to left
  */
 export function measureTextChunk(
   context: UICanvasRenderingContext2D,
   text: string,
   textStyle: UIResolvedTextStyle,
   lineBox: UITextLineBox,
-): UIChunkMetrics {
+  isRTL: boolean,
+): Pick<UITextChunk, "metrics" | "pieces"> {
   applyFontStyle(context, textStyle);
 
   if (text === "\n") {
     return {
-      width: 1,
-      height: textStyle.lineHeight,
-      baseline: 0,
-      lineHeight: textStyle.lineHeight,
-      overhangLeft: 0,
-      overhangRight: 0,
+      metrics: {
+        width: 1,
+        height: textStyle.lineHeight,
+        baseline: 0,
+        lineHeight: textStyle.lineHeight,
+        overhangLeft: 0,
+        overhangRight: 0,
+      },
+      pieces: [],
     };
   }
 
   const metrics = context.measureText(text);
+  const layout = layoutPieces(context, text, textStyle, metrics, isRTL);
   let ascent = Math.ceil(metrics.actualBoundingBoxAscent);
   let descent = Math.ceil(metrics.actualBoundingBoxDescent);
-  const width = Math.ceil(metrics.width);
+  const width = Math.ceil(layout.advance);
 
   if (
     lineBox === UITextLineBox.FONT &&
@@ -75,12 +77,15 @@ export function measureTextChunk(
   }
 
   return {
-    width,
-    height: ascent + descent,
-    baseline: ascent,
-    lineHeight: textStyle.lineHeight,
-    overhangLeft: ceilOverhang(metrics.actualBoundingBoxLeft),
-    overhangRight: ceilOverhang(metrics.actualBoundingBoxRight - width),
+    metrics: {
+      width,
+      height: ascent + descent,
+      baseline: ascent,
+      lineHeight: textStyle.lineHeight,
+      overhangLeft: ceilOverhang(-layout.inkLeft),
+      overhangRight: ceilOverhang(layout.inkRight - width),
+    },
+    pieces: layout.pieces,
   };
 }
 
@@ -116,7 +121,7 @@ function buildTextLine(chunks: UITextChunk[], emptyLineHeight: number, isRTL: bo
     lineHeight = Math.max(lineHeight, chunk.metrics.lineHeight);
   }
 
-  const visualChunks = reorderChunksVisually(chunks, isRTL);
+  const visualChunks = reorderVisually(chunks, isRTL);
   const overhangLeft = visualChunks[0].metrics.overhangLeft;
   const overhangRight = visualChunks[visualChunks.length - 1].metrics.overhangRight;
 
@@ -242,11 +247,12 @@ export function buildTextChunks(
     const textStyle = UITextStyle.resolve(textSpan.style, commonStyle);
 
     for (const textChunk of splitTextIntoChunks(textSpan.text)) {
-      const textChunkMetrics = measureTextChunk(context, textChunk, textStyle, lineBox);
+      const { metrics, pieces } = measureTextChunk(context, textChunk, textStyle, lineBox, isRTL);
       textChunks.push({
         text: textChunk,
         style: textStyle,
-        metrics: textChunkMetrics,
+        metrics,
+        pieces,
         bidiClass: detectBidiClass(textChunk),
       });
     }

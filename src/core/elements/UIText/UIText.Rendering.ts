@@ -10,9 +10,11 @@ import {
   TEXT_STYLE_DEFAULT_ALIGN,
   UITextPaintBox,
 } from "../../miscellaneous/text-style/UITextStyle.Internal.js";
-import { reorderChunksVisually } from "./UIText.Bidi.js";
+import { UITextStyle } from "../../miscellaneous/text-style/UITextStyle.js";
+import { reorderVisually } from "./UIText.Bidi.js";
+import { applyFontStyle } from "./UIText.Font.js";
 import type { UITextChunk, UITextLine } from "./UIText.Interfaces.js";
-import { applyFontStyle, calculateTextSize } from "./UIText.Measuring.js";
+import { calculateTextSize } from "./UIText.Measuring.js";
 
 /** Color the silhouette casting a shadow is drawn with. The shadow takes only its alpha. */
 const SILHOUETTE_COLOR = "#000000";
@@ -93,7 +95,7 @@ function placeChunks(
 
     let currentX = paddingLeft + offsetX + line.overhangLeft;
 
-    for (const chunk of reorderChunksVisually(line.chunks, isRTL)) {
+    for (const chunk of reorderVisually(line.chunks, isRTL)) {
       if (chunk.text.trim() !== "") {
         placed.push({
           chunk,
@@ -109,17 +111,15 @@ function placeChunks(
   return placed;
 }
 
-/**
- * Total width of the outlines of a chunk up to a depth, inclusive.
- * @param depth Index of the outermost outline counted
- * @returns Width outside the glyphs in pixels
- */
-function outlineWidth(chunk: UITextChunk, depth: number): number {
-  let width = 0;
-  for (let i = 0; i <= depth; i++) {
-    width += chunk.style.strokes[i].thickness;
+/** Fills or outlines the pieces of a chunk with the font `applyFontStyle` set */
+function drawChunk(
+  context: UICanvasRenderingContext2D,
+  operation: "fillText" | "strokeText",
+  { chunk, x, y }: UIPlacedChunk,
+): void {
+  for (const piece of chunk.pieces) {
+    context[operation](piece.text, x + piece.x, y);
   }
-  return width;
 }
 
 /**
@@ -150,15 +150,18 @@ function prepareSilhouette(target: UICanvasRenderingContext2D): UICanvasRenderin
 
 /** Draws the outlined glyphs of chunks in one color, as one shape */
 function drawSilhouette(context: UICanvasRenderingContext2D, chunks: UIPlacedChunk[]): void {
-  for (const { chunk, x, y } of chunks) {
+  for (const item of chunks) {
+    const { chunk } = item;
     applyFontStyle(context, chunk.style);
     const strokeCount = chunk.style.strokes.length;
     if (strokeCount > 0) {
-      context.lineWidth = outlineWidth(chunk, strokeCount - 1) * 2;
-      context.lineJoin = chunk.style.strokes[strokeCount - 1].join;
-      context.strokeText(chunk.text, x, y);
+      const outermost = chunk.style.strokes[strokeCount - 1];
+      context.lineWidth = UITextStyle.calculateOutlineWidth(chunk.style, strokeCount - 1) * 2;
+      context.lineJoin = outermost.join;
+      context.miterLimit = outermost.miterLimit;
+      drawChunk(context, "strokeText", item);
     }
-    context.fillText(chunk.text, x, y);
+    drawChunk(context, "fillText", item);
   }
 }
 
@@ -231,12 +234,13 @@ function drawStrokes(context: UICanvasRenderingContext2D, placed: UIPlacedChunk[
   }
 
   for (let depth = depthCount - 1; depth >= 0; depth--) {
-    for (const { chunk, x, y, paintBox } of placed) {
+    for (const item of placed) {
+      const { chunk, paintBox } = item;
       if (depth >= chunk.style.strokes.length) {
         continue;
       }
       const stroke = chunk.style.strokes[depth];
-      const width = outlineWidth(chunk, depth);
+      const width = UITextStyle.calculateOutlineWidth(chunk.style, depth);
       if (width <= 0) {
         continue;
       }
@@ -245,16 +249,17 @@ function drawStrokes(context: UICanvasRenderingContext2D, placed: UIPlacedChunk[
       context.strokeStyle = toCanvasPaint(context, stroke.paint, paintBox);
       context.lineWidth = width * 2;
       context.lineJoin = stroke.join;
-      context.strokeText(chunk.text, x, y);
+      context.miterLimit = stroke.miterLimit;
+      drawChunk(context, "strokeText", item);
     }
   }
 }
 
 function drawFills(context: UICanvasRenderingContext2D, placed: UIPlacedChunk[]): void {
-  for (const { chunk, x, y, paintBox } of placed) {
-    applyFontStyle(context, chunk.style);
-    context.fillStyle = toCanvasPaint(context, chunk.style.color, paintBox);
-    context.fillText(chunk.text, x, y);
+  for (const item of placed) {
+    applyFontStyle(context, item.chunk.style);
+    context.fillStyle = toCanvasPaint(context, item.chunk.style.color, item.paintBox);
+    drawChunk(context, "fillText", item);
   }
 }
 

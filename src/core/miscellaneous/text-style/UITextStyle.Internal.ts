@@ -6,6 +6,16 @@ export type UITextAlign = "start" | "left" | "center" | "right" | "end";
 
 export type UITextFontStyle = "normal" | "italic" | "oblique";
 
+/** `small-caps` draws lowercase letters as small capitals, synthesized when the font has none */
+export type UITextFontVariant = "normal" | "small-caps";
+
+/**
+ * A font family name, or names in order of preference. A generic family (`serif`, `sans-serif`,
+ * `monospace`, `system-ui` and the like) is taken as the generic family, any other name as a
+ * font of that name.
+ */
+export type UITextFontFamily = string | readonly string[];
+
 export type UITextFontWeight = "normal" | "bold" | "bolder" | "lighter" | number;
 
 /** Box a gradient of the fill or of a stroke is laid over */
@@ -24,6 +34,11 @@ export interface UITextStrokeConfig {
   thickness: number;
   /** How the corners are joined. Round by default. */
   join?: UILineJoin;
+  /**
+   * With a miter join, how far a corner may reach, in widths of the outlines up to this one.
+   * Sharper corners are beveled. 2 by default, and the auto padding of a text grows by it.
+   */
+  miterLimit?: number;
 }
 
 /** Outline around the glyphs, as stored by a style */
@@ -34,6 +49,8 @@ export interface UITextStroke {
   readonly thickness: number;
   /** How the corners are joined */
   readonly join: UILineJoin;
+  /** With a miter join, how far a corner may reach, in widths of the outlines up to this one */
+  readonly miterLimit: number;
 }
 
 /**
@@ -70,16 +87,29 @@ export interface UITextStyleConfig {
   paintBox: UITextPaintBox;
   align: UITextAlign;
 
-  fontFamily: string;
+  fontFamily: UITextFontFamily;
   /** Font size in pixels */
   fontSize: number;
   fontStyle: UITextFontStyle;
+  fontVariant: UITextFontVariant;
   fontWeight: UITextFontWeight;
   /**
    * Line height in pixels, the distance between baselines, not a multiple of the font size.
    * Defaults to 1.2 times the font size.
    */
   lineHeight: number;
+  /**
+   * Extra space after every letter in pixels, negative to bring letters together, 0 by default.
+   * Browsers without `letterSpacing` on a 2D canvas get the letters placed one by one. There,
+   * words in scripts whose letters join or combine, such as Arabic and Devanagari, keep their
+   * letters together and get no letter spacing.
+   */
+  letterSpacing: number;
+  /**
+   * Extra space added to every space and no-break space in pixels, negative to bring words
+   * together, 0 by default. A space that ends a line is not part of it.
+   */
+  wordSpacing: number;
 
   /**
    * Outlines from the innermost to the outermost. Each one lies outside the previous one, so the
@@ -95,11 +125,14 @@ export interface UIResolvedTextStyle {
   color: UIPaint;
   paintBox: UITextPaintBox;
   align: UITextAlign;
-  fontFamily: string;
+  fontFamily: UITextFontFamily;
   fontSize: number;
   fontStyle: UITextFontStyle;
+  fontVariant: UITextFontVariant;
   fontWeight: UITextFontWeight;
   lineHeight: number;
+  letterSpacing: number;
+  wordSpacing: number;
   strokes: readonly UITextStroke[];
   shadows: readonly UITextShadow[];
 }
@@ -110,8 +143,12 @@ export const TEXT_STYLE_DEFAULT_ALIGN = "start" as const;
 export const TEXT_STYLE_DEFAULT_FONT_FAMILY = "Arial";
 export const TEXT_STYLE_DEFAULT_FONT_SIZE = 16;
 export const TEXT_STYLE_DEFAULT_FONT_STYLE = "normal" as const;
+export const TEXT_STYLE_DEFAULT_FONT_VARIANT = "normal" as const;
 export const TEXT_STYLE_DEFAULT_FONT_WEIGHT = "normal" as const;
 export const TEXT_STYLE_DEFAULT_LINE_HEIGHT = 1.2;
+export const TEXT_STYLE_DEFAULT_LETTER_SPACING = 0;
+export const TEXT_STYLE_DEFAULT_WORD_SPACING = 0;
 export const TEXT_STYLE_DEFAULT_STROKES: readonly UITextStroke[] = Object.freeze([]);
 export const TEXT_STYLE_DEFAULT_SHADOWS: readonly UITextShadow[] = Object.freeze([]);
 export const TEXT_STYLE_DEFAULT_STROKE_JOIN = "round" as const;
+export const TEXT_STYLE_DEFAULT_STROKE_MITER_LIMIT = 2;

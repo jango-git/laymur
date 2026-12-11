@@ -22,10 +22,19 @@ export interface UIChunkMetrics extends UITextSize {
   overhangRight: number;
 }
 
+/** Part of a chunk drawn with one canvas call */
+export interface UITextPiece {
+  readonly text: string;
+  /** Offset of its advance from the left edge of the chunk advance, in pixels */
+  readonly x: number;
+}
+
 export interface UITextChunk {
   text: string;
   style: UIResolvedTextStyle;
   metrics: UIChunkMetrics;
+  /** Parts the chunk is drawn in, the whole text as one part unless spacing splits it */
+  pieces: readonly UITextPiece[];
   /** Resolved bidirectional class used for visual reordering */
   bidiClass: number;
 }

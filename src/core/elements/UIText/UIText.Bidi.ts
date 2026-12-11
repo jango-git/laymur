@@ -1,5 +1,9 @@
 import type { UITextSpan } from "../../miscellaneous/text-span/UITextSpan.js";
-import type { UITextChunk } from "./UIText.Interfaces.js";
+
+/** Piece of text ordered by its directional class */
+interface UIBidiItem {
+  readonly bidiClass: number;
+}
 
 /** No strong directional character */
 const BIDI_NEUTRAL = 0;
@@ -36,20 +40,20 @@ function detectStrongClass(text: string): number {
 }
 
 /**
- * Finds the directional class of the closest non neutral chunk.
- * @param textChunks Chunks of a single line
+ * Finds the directional class of the closest non neutral item.
+ * @param items Items of a single run in logical order
  * @param step Search direction, 1 or -1
- * @param fallback Class returned when no strong chunk is found
+ * @param fallback Class returned when no strong item is found
  */
 function findStrongNeighbourClass(
-  textChunks: UITextChunk[],
+  items: readonly UIBidiItem[],
   index: number,
   step: number,
   fallback: number,
 ): number {
-  for (let i = index; i >= 0 && i < textChunks.length; i += step) {
-    if (textChunks[i].bidiClass !== BIDI_NEUTRAL) {
-      return textChunks[i].bidiClass;
+  for (let i = index; i >= 0 && i < items.length; i += step) {
+    if (items[i].bidiClass !== BIDI_NEUTRAL) {
+      return items[i].bidiClass;
     }
   }
 
@@ -57,23 +61,23 @@ function findStrongNeighbourClass(
 }
 
 /**
- * Reverses a closed range of chunks in place.
+ * Reverses a closed range of items in place.
  * @param from First index of the range
  * @param to Last index of the range
  */
-function reverseChunkRange(textChunks: UITextChunk[], from: number, to: number): void {
+function reverseRange(items: UIBidiItem[], from: number, to: number): void {
   while (from < to) {
-    const buffer = textChunks[from];
-    textChunks[from] = textChunks[to];
-    textChunks[to] = buffer;
+    const buffer = items[from];
+    items[from] = items[to];
+    items[to] = buffer;
     from++;
     to--;
   }
 }
 
 /**
- * Detects the directional class used to order a chunk among its neighbours.
- * Digit only chunks are ordered left to right in both paragraph directions.
+ * Detects the directional class used to order a chunk or a letter among its neighbours.
+ * Digit only text is ordered left to right in both paragraph directions.
  */
 export function detectBidiClass(text: string): number {
   const strongClass = detectStrongClass(text);
@@ -104,28 +108,28 @@ export function detectIsRTL(textSpans: UITextSpan[]): boolean {
 }
 
 /**
- * Reorders chunks from logical order into visual left to right order.
- * Implements UAX#9 L2 at chunk granularity with simplified neutral resolution (N1/N2).
- * Shaping and bidi inside a single chunk are handled by the canvas itself.
- * @param textChunks Chunks of a single line in logical order
+ * Reorders the chunks of a line, or the pieces of a chunk, from logical order into visual left
+ * to right order. Implements UAX#9 L2 at the granularity of the items with simplified neutral
+ * resolution (N1/N2). Shaping and bidi inside a single item are handled by the canvas itself.
+ * @param items Items of a single line or chunk in logical order
  * @param isRTL Whether the paragraph reads right to left
- * @returns Chunks in visual order, or the same array when reordering is not needed
+ * @returns Items in visual order, or the same array when reordering is not needed
  */
-export function reorderChunksVisually(textChunks: UITextChunk[], isRTL: boolean): UITextChunk[] {
-  if (!isRTL && !textChunks.some((textChunk) => textChunk.bidiClass === BIDI_RTL)) {
-    return textChunks;
+export function reorderVisually<T extends UIBidiItem>(items: T[], isRTL: boolean): T[] {
+  if (!isRTL && !items.some((item) => item.bidiClass === BIDI_RTL)) {
+    return items;
   }
 
   const baseClass = isRTL ? BIDI_RTL : BIDI_LTR;
   const levels: number[] = [];
   let maxLevel = 0;
 
-  for (let i = 0; i < textChunks.length; i++) {
-    let bidiClass = textChunks[i].bidiClass;
+  for (let i = 0; i < items.length; i++) {
+    let bidiClass = items[i].bidiClass;
 
     if (bidiClass === BIDI_NEUTRAL) {
-      const beforeClass = findStrongNeighbourClass(textChunks, i - 1, -1, baseClass);
-      const afterClass = findStrongNeighbourClass(textChunks, i + 1, 1, baseClass);
+      const beforeClass = findStrongNeighbourClass(items, i - 1, -1, baseClass);
+      const afterClass = findStrongNeighbourClass(items, i + 1, 1, baseClass);
       bidiClass = beforeClass === afterClass ? beforeClass : baseClass;
     }
 
@@ -134,7 +138,7 @@ export function reorderChunksVisually(textChunks: UITextChunk[], isRTL: boolean)
     maxLevel = Math.max(maxLevel, level);
   }
 
-  const result = textChunks.slice();
+  const result = items.slice();
 
   for (let level = maxLevel; level >= 1; level--) {
     let start = -1;
@@ -145,7 +149,7 @@ export function reorderChunksVisually(textChunks: UITextChunk[], isRTL: boolean)
           start = i;
         }
       } else if (start !== -1) {
-        reverseChunkRange(result, start, i - 1);
+        reverseRange(result, start, i - 1);
         start = -1;
       }
     }

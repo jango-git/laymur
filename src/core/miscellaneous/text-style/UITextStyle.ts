@@ -9,7 +9,9 @@ import { resolvePaint } from "../paint/UIPaint.js";
 import type {
   UIResolvedTextStyle,
   UITextAlign,
+  UITextFontFamily,
   UITextFontStyle,
+  UITextFontVariant,
   UITextFontWeight,
   UITextPaintBox,
   UITextShadow,
@@ -24,12 +26,16 @@ import {
   TEXT_STYLE_DEFAULT_FONT_FAMILY,
   TEXT_STYLE_DEFAULT_FONT_SIZE,
   TEXT_STYLE_DEFAULT_FONT_STYLE,
+  TEXT_STYLE_DEFAULT_FONT_VARIANT,
   TEXT_STYLE_DEFAULT_FONT_WEIGHT,
+  TEXT_STYLE_DEFAULT_LETTER_SPACING,
   TEXT_STYLE_DEFAULT_LINE_HEIGHT,
   TEXT_STYLE_DEFAULT_PAINT_BOX,
   TEXT_STYLE_DEFAULT_SHADOWS,
   TEXT_STYLE_DEFAULT_STROKE_JOIN,
+  TEXT_STYLE_DEFAULT_STROKE_MITER_LIMIT,
   TEXT_STYLE_DEFAULT_STROKES,
+  TEXT_STYLE_DEFAULT_WORD_SPACING,
 } from "./UITextStyle.Internal.js";
 
 type UITextStyleKey = keyof UIResolvedTextStyle;
@@ -42,13 +48,59 @@ const TEXT_STYLE_DEFAULTS: Readonly<UIResolvedTextStyle> = {
   fontFamily: TEXT_STYLE_DEFAULT_FONT_FAMILY,
   fontSize: TEXT_STYLE_DEFAULT_FONT_SIZE,
   fontStyle: TEXT_STYLE_DEFAULT_FONT_STYLE,
+  fontVariant: TEXT_STYLE_DEFAULT_FONT_VARIANT,
   fontWeight: TEXT_STYLE_DEFAULT_FONT_WEIGHT,
   lineHeight: TEXT_STYLE_DEFAULT_FONT_SIZE * TEXT_STYLE_DEFAULT_LINE_HEIGHT,
+  letterSpacing: TEXT_STYLE_DEFAULT_LETTER_SPACING,
+  wordSpacing: TEXT_STYLE_DEFAULT_WORD_SPACING,
   strokes: TEXT_STYLE_DEFAULT_STROKES,
   shadows: TEXT_STYLE_DEFAULT_SHADOWS,
 };
 
 const TEXT_STYLE_KEYS = Object.keys(TEXT_STYLE_DEFAULTS) as UITextStyleKey[];
+
+/** Font families CSS takes as generic families when written without quotes */
+const GENERIC_FONT_FAMILIES: ReadonlySet<string> = new Set([
+  "serif",
+  "sans-serif",
+  "monospace",
+  "cursive",
+  "fantasy",
+  "system-ui",
+  "ui-serif",
+  "ui-sans-serif",
+  "ui-monospace",
+  "ui-rounded",
+  "math",
+  "emoji",
+  "fangsong",
+]);
+
+function listFontFamilies(fontFamily: UITextFontFamily): readonly string[] {
+  return typeof fontFamily === "string" ? [fontFamily] : fontFamily;
+}
+
+/**
+ * Writes font family names as a CSS family list. Names are quoted, generic families are not.
+ * @internal
+ */
+export function toCSSFontFamily(fontFamily: UITextFontFamily): string {
+  return listFontFamilies(fontFamily)
+    .map((name) =>
+      GENERIC_FONT_FAMILIES.has(name.toLowerCase()) ? name : `"${name.replace(/["\\]/g, "\\$&")}"`,
+    )
+    .join(", ");
+}
+
+function resolveFontFamily(fontFamily: UITextFontFamily): UITextFontFamily {
+  if (process.env.NODE_ENV !== "production") {
+    const names = listFontFamilies(fontFamily);
+    if (names.length === 0 || names.some((name) => name.trim() === "")) {
+      throw new Error("UITextStyle.fontFamily: names must not be empty");
+    }
+  }
+  return typeof fontFamily === "string" ? fontFamily : Object.freeze([...fontFamily]);
+}
 
 function assignDefined<K extends UITextStyleKey>(
   style: UIResolvedTextStyle,
@@ -63,11 +115,14 @@ function assignDefined<K extends UITextStyleKey>(
 function resolveStrokes(strokes: readonly UITextStrokeConfig[]): readonly UITextStroke[] {
   return Object.freeze(
     strokes.map((stroke) => {
+      const miterLimit = stroke.miterLimit ?? TEXT_STYLE_DEFAULT_STROKE_MITER_LIMIT;
       assertValidNonNegativeNumber(stroke.thickness, "UITextStyle.strokes.thickness");
+      assertValidPositiveNumber(miterLimit, "UITextStyle.strokes.miterLimit");
       return Object.freeze({
         paint: resolvePaint(stroke.paint),
         thickness: stroke.thickness,
         join: stroke.join ?? TEXT_STYLE_DEFAULT_STROKE_JOIN,
+        miterLimit,
       });
     }),
   );
@@ -104,8 +159,11 @@ export class UITextStyle {
     this.fontFamily = config?.fontFamily;
     this.fontSize = config?.fontSize;
     this.fontStyle = config?.fontStyle;
+    this.fontVariant = config?.fontVariant;
     this.fontWeight = config?.fontWeight;
     this.lineHeight = config?.lineHeight;
+    this.letterSpacing = config?.letterSpacing;
+    this.wordSpacing = config?.wordSpacing;
     this.strokes = config?.strokes;
     this.shadows = config?.shadows;
   }
@@ -124,7 +182,8 @@ export class UITextStyle {
     return this.values.align;
   }
 
-  public get fontFamily(): string | undefined {
+  /** A font family name, or names in order of preference */
+  public get fontFamily(): UITextFontFamily | undefined {
     return this.values.fontFamily;
   }
 
@@ -137,6 +196,10 @@ export class UITextStyle {
     return this.values.fontStyle;
   }
 
+  public get fontVariant(): UITextFontVariant | undefined {
+    return this.values.fontVariant;
+  }
+
   public get fontWeight(): UITextFontWeight | undefined {
     return this.values.fontWeight;
   }
@@ -144,6 +207,16 @@ export class UITextStyle {
   /** Line height in pixels, the distance between baselines */
   public get lineHeight(): number | undefined {
     return this.values.lineHeight;
+  }
+
+  /** Extra space after every letter in pixels */
+  public get letterSpacing(): number | undefined {
+    return this.values.letterSpacing;
+  }
+
+  /** Extra space added to every space and no-break space in pixels */
+  public get wordSpacing(): number | undefined {
+    return this.values.wordSpacing;
   }
 
   /** Outlines from the innermost to the outermost */
@@ -175,8 +248,12 @@ export class UITextStyle {
     this.setValue("align", value);
   }
 
-  public set fontFamily(value: string | undefined) {
-    this.setValue("fontFamily", value);
+  /**
+   * A font family name, or names in order of preference. A generic family such as `sans-serif`
+   * is taken as the generic family, any other name as a font of that name.
+   */
+  public set fontFamily(value: UITextFontFamily | undefined) {
+    this.setValue("fontFamily", value === undefined ? undefined : resolveFontFamily(value));
   }
 
   /** Font size in pixels */
@@ -189,6 +266,11 @@ export class UITextStyle {
 
   public set fontStyle(value: UITextFontStyle | undefined) {
     this.setValue("fontStyle", value);
+  }
+
+  /** `small-caps` draws lowercase letters as small capitals */
+  public set fontVariant(value: UITextFontVariant | undefined) {
+    this.setValue("fontVariant", value);
   }
 
   public set fontWeight(value: UITextFontWeight | undefined) {
@@ -204,6 +286,22 @@ export class UITextStyle {
       assertValidNumber(value, "UITextStyle.lineHeight");
     }
     this.setValue("lineHeight", value);
+  }
+
+  /** Extra space after every letter in pixels, negative to bring letters together */
+  public set letterSpacing(value: number | undefined) {
+    if (value !== undefined) {
+      assertValidNumber(value, "UITextStyle.letterSpacing");
+    }
+    this.setValue("letterSpacing", value);
+  }
+
+  /** Extra space added to every space and no-break space in pixels, negative to bring words together */
+  public set wordSpacing(value: number | undefined) {
+    if (value !== undefined) {
+      assertValidNumber(value, "UITextStyle.wordSpacing");
+    }
+    this.setValue("wordSpacing", value);
   }
 
   /**
@@ -240,15 +338,18 @@ export class UITextStyle {
 
   /**
    * Calculates the padding a resolved style needs on every side for its outlines and shadows.
-   * The outlines add up outside the glyphs. A shadow is cast by the outlined glyphs and spreads
-   * by its offset and about twice its blur radius.
+   * The outlines add up outside the glyphs, and a miter corner reaches out by its miter limit.
+   * A shadow is cast by the outlined glyphs and spreads by its offset and about twice its blur
+   * radius.
    * @returns Padding in pixels
    * @internal
    */
   public static calculatePadding(style: UIResolvedTextStyle): number {
     let outline = 0;
-    for (const stroke of style.strokes) {
-      outline += stroke.thickness;
+    for (let depth = 0; depth < style.strokes.length; depth++) {
+      const { join, miterLimit } = style.strokes[depth];
+      const width = UITextStyle.calculateOutlineWidth(style, depth);
+      outline = Math.max(outline, join === "miter" ? width * Math.max(miterLimit, 1) : width);
     }
 
     let shadowSpread = 0;
@@ -258,6 +359,20 @@ export class UITextStyle {
     }
 
     return Math.ceil(outline + shadowSpread);
+  }
+
+  /**
+   * Calculates the width of the outlines of a resolved style up to a depth, inclusive
+   * @param depth Index of the outermost outline counted
+   * @returns Width outside the glyphs in pixels
+   * @internal
+   */
+  public static calculateOutlineWidth(style: UIResolvedTextStyle, depth: number): number {
+    let width = 0;
+    for (let i = 0; i <= depth; i++) {
+      width += style.strokes[i].thickness;
+    }
+    return width;
   }
 
   public setDefaults(): void {
