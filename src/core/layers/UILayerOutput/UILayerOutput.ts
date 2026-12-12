@@ -1,4 +1,4 @@
-import type { Camera, WebGLRenderer } from "three";
+import type { Camera, Material, WebGLRenderer } from "three";
 
 import type { UIColorOutput } from "../../miscellaneous/UIColorOutput.js";
 import type { UISceneWrapper } from "../../wrappers/UISceneWrapper/UISceneWrapper.js";
@@ -72,10 +72,10 @@ export abstract class UILayerOutput {
   public abstract resize(width: number, height: number): void;
 
   /**
-   * Compiles the programs of the content as the output draws it
-   * @returns Resolves once the programs are ready
+   * Builds the programs of the content as the output draws it
+   * @returns The materials whose programs were built, see `whenProgramsReady`
    */
-  public abstract compile(renderer: WebGLRenderer): Promise<void>;
+  public abstract compile(renderer: WebGLRenderer): Material[];
 
   /** Draws the content, after it was updated for the frame */
   public abstract draw(renderer: WebGLRenderer): void;

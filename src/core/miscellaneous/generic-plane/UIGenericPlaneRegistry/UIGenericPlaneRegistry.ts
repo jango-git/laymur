@@ -30,6 +30,10 @@ import type { PlaneDescriptor, PlaneState } from "./UIGenericPlaneRegistry.Inter
  *
  * Other changes are written into the mesh at once.
  *
+ * A plane that needs a mesh of its own takes a mesh emptied in the same flush, if one builds the
+ * same shader, instead of a new one. Its material keeps the program, which three.js would delete
+ * with the material of the last mesh using it.
+ *
  * Ordered objects, such as particle emitters and the objects of `UIObjectElement`, are placed by
  * depth on the same scale as planes. An object is above a plane of equal depth. No mesh spans the
  * depth of an ordered object, so every plane mesh and every object takes a slot of the draw order.
@@ -497,17 +501,29 @@ export class UIPlaneRegistry {
       newMeshIndex = i + 1;
     }
 
-    const mesh = new UIGenericInstancedPlane(
-      source,
-      cloneGLProperties(properties),
-      transparency,
-      mask,
-      this.layerOutput,
+    const emptyIndex = this.orderedMeshes.findIndex((candidate) =>
+      candidate.canRebind(source, properties, transparency, mask),
     );
+    let mesh: UIGenericInstancedPlane;
+    if (emptyIndex >= 0) {
+      mesh = this.orderedMeshes[emptyIndex];
+      mesh.rebind(source, properties, transparency, mask);
+      this.orderedMeshes.splice(emptyIndex, 1);
+      if (emptyIndex < newMeshIndex) {
+        newMeshIndex--;
+      }
+    } else {
+      mesh = new UIGenericInstancedPlane(
+        source,
+        cloneGLProperties(properties),
+        transparency,
+        mask,
+        this.layerOutput,
+      );
+      this.parent.add(mesh);
+    }
     mesh.insertAt(0, properties, transform, visibility, blend, hsl, maskData);
-
     this.orderedMeshes.splice(newMeshIndex, 0, mesh);
-    this.parent.add(mesh);
 
     this.handlerToDescriptor.set(handler, { mesh, instanceIndex: 0 });
   }

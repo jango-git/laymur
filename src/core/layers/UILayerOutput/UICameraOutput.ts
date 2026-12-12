@@ -1,7 +1,7 @@
-import type { Camera, WebGLRenderer } from "three";
+import type { Camera, Material, WebGLRenderer } from "three";
 import { Color, OrthographicCamera, Scene } from "three";
 
-import { compileObject } from "../../miscellaneous/compileObject.js";
+import { compileObject } from "../../miscellaneous/programCompile.js";
 import type { UIColorOutput } from "../../miscellaneous/UIColorOutput.js";
 import { UILayerOutput } from "./UILayerOutput.js";
 
@@ -66,10 +66,10 @@ export abstract class UICameraOutput extends UILayerOutput {
   }
 
   /**
-   * Compiles the programs of the planes and of the objects of the content, hidden ones
-   * included, as drawn into the current render target
+   * Builds the programs of the planes and of the objects of the content, hidden ones included,
+   * as drawn into the current render target
    */
-  public override compile(renderer: WebGLRenderer): Promise<void> {
+  public override compile(renderer: WebGLRenderer): Material[] {
     this.content.flush();
     return compileObject(renderer, this.scene, this.activeCamera);
   }

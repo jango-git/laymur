@@ -1025,9 +1025,11 @@ It covers every element of the layer, hidden ones and a hidden layer included, a
 - Programs are built for the current state of the elements. A mask added later, another mask
   function of a `UIProgress` or another transparency mode builds a program on its next frame.
 - On three r157 `compile()` builds the programs synchronously and stalls until they are built.
-  From r158 it waits without stalling.
-- Without `KHR_parallel_shader_compile` a program still stalls its first frame until the driver
-  finishes it.
+  From r158 it resolves once the programs can be drawn without waiting for the driver.
+- Without `KHR_parallel_shader_compile` the driver cannot tell whether a build has ended. From
+  r158 `compile()` then waits for each program in a timer callback of its own, a stall per
+  program, and the first frame that draws the layer does not wait for them. On r157 each program
+  stalls on its first draw instead.
 - Turn `renderer.debug.checkShaderErrors` off in production. With it on, three reads the logs of
   every program it builds.
 - Three deletes a program together with the last material using it. Once every element of one

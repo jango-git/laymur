@@ -244,23 +244,42 @@ export function arePropertiesPartiallyCompatible(
       return false;
     }
 
-    const infoFull = full[key].glslTypeInfo;
-    const infoPartial = partial[key].glslTypeInfo;
-
-    /* An affine mat3 and a full one share the GLSL type but not the layout */
-    if (
-      infoFull.glslTypeName !== infoPartial.glslTypeName ||
-      infoFull.bufferSize !== infoPartial.bufferSize
-    ) {
+    if (!isSameGLSLLayout(full[key].glslTypeInfo, partial[key].glslTypeInfo)) {
       return false;
     }
 
-    if (!infoFull.instantiable && full[key].value !== partial[key].value) {
+    if (!full[key].glslTypeInfo.instantiable && full[key].value !== partial[key].value) {
       return false;
     }
   }
 
   return true;
+}
+
+/**
+ * Whether two sets of properties build the same shader: the same names with the same GLSL types
+ * and layouts. Values are not compared.
+ */
+export function arePropertiesSameShape(
+  a: Readonly<Record<string, Readonly<GLProperty>>>,
+  b: Readonly<Record<string, Readonly<GLProperty>>>,
+): boolean {
+  const names = Object.keys(a);
+  if (names.length !== Object.keys(b).length) {
+    return false;
+  }
+  for (const name of names) {
+    if (!(name in b) || !isSameGLSLLayout(a[name].glslTypeInfo, b[name].glslTypeInfo)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Whether two properties take the same GLSL type with the same layout */
+function isSameGLSLLayout(a: Readonly<GLTypeInfo>, b: Readonly<GLTypeInfo>): boolean {
+  /* An affine mat3 and a full one share the GLSL type but not the layout */
+  return a.glslTypeName === b.glslTypeName && a.bufferSize === b.bufferSize;
 }
 
 export function convertUIPropertiesToGLProperties(

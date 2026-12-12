@@ -1,4 +1,4 @@
-import type { Texture, WebGLRenderer } from "three";
+import type { Material, Texture, WebGLRenderer } from "three";
 import {
   LinearFilter,
   LinearMipmapLinearFilter,
@@ -136,7 +136,7 @@ export class UIRenderTargetOutput extends UICameraOutput {
     this.content.invalidate();
   }
 
-  public override compile(renderer: WebGLRenderer): Promise<void> {
+  public override compile(renderer: WebGLRenderer): Material[] {
     return withRenderTarget(renderer, this.renderTarget, () => super.compile(renderer));
   }
 

@@ -110,7 +110,7 @@ export const BUILTIN_HSL = "instanceHSL";
 const BUILTIN_VERTEX_ONLY: readonly string[] = [BUILTIN_TRANSFORM, BUILTIN_VISIBILITY];
 
 /** Name of the uniform a textured mask program samples */
-const MASK_TEXTURE_UNIFORM = "laymurMaskTexture";
+export const MASK_TEXTURE_UNIFORM = "laymurMaskTexture";
 
 /**
  * The transform is a Matrix4, but the plane is a unit quad at z = 0 and every element transform

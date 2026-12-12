@@ -1,4 +1,4 @@
-import type { Scene, WebGLRenderer } from "three";
+import type { Material, Scene, WebGLRenderer } from "three";
 import {
   BufferGeometry,
   Group,
@@ -8,7 +8,7 @@ import {
   OrthographicCamera,
 } from "three";
 
-import { compileObject } from "../../miscellaneous/compileObject.js";
+import { compileObject } from "../../miscellaneous/programCompile.js";
 import { UIColorOutput } from "../../miscellaneous/UIColorOutput.js";
 import { UILayerOutput } from "./UILayerOutput.js";
 
@@ -105,10 +105,10 @@ export class UIWorldOutput extends UILayerOutput {
   }
 
   /**
-   * Compiles the programs of the content, for the lights and fog of the scene {@link object} is
+   * Builds the programs of the content, for the lights and fog of the scene {@link object} is
    * in, on three r158 and later
    */
-  public override compile(renderer: WebGLRenderer): Promise<void> {
+  public override compile(renderer: WebGLRenderer): Material[] {
     this.content.flush();
     return compileObject(renderer, this.content.content, COMPILE_CAMERA, this.findScene());
   }

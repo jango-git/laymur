@@ -1,6 +1,6 @@
 import type { FerrsignView1, FerrsignView2, FerrsignView3 } from "ferrsign";
 import { Ferrsign1, Ferrsign2, Ferrsign3 } from "ferrsign";
-import type { Camera, WebGLRenderer } from "three";
+import type { Camera, Material, WebGLRenderer } from "three";
 
 import type { UIConstraint } from "../../constraints/UIConstraint.js";
 import type { UIAnchor } from "../../elements/UIAnchor/UIAnchor.js";
@@ -9,9 +9,9 @@ import {
   assertValidPositiveNumber,
   assertValidUnitNumber,
 } from "../../miscellaneous/asserts.js";
-import { compileObject } from "../../miscellaneous/compileObject.js";
 import { UIContextMonitor } from "../../miscellaneous/context-monitor/UIContextMonitor.js";
 import type { UIMask } from "../../miscellaneous/mask/UIMask.js";
+import { compileObject, whenProgramsReady } from "../../miscellaneous/programCompile.js";
 import type { UIPlaneElement } from "../../miscellaneous/shared.js";
 import { isUIModeInteractive, isUIModeVisible } from "../../miscellaneous/UIMode.js";
 import { UIPriority } from "../../miscellaneous/UIPriority.js";
@@ -411,8 +411,8 @@ export abstract class UILayer implements UIPlaneElement {
    * included, without drawing anything. Programs are built for the current state of the elements
    * and of the renderer, so call it with the render target, color space and tone mapping the
    * layer is drawn with. Does nothing if the layer is destroyed or the WebGL context is lost.
-   * @returns Resolves once the programs are ready. On three r157 the programs are built during
-   *   the call and it resolves at once
+   * @returns Resolves once the programs can be drawn without waiting for the driver. On three
+   *   r157 the programs are built during the call and it resolves at once
    */
   public compile(renderer: WebGLRenderer): Promise<void> {
     if (!this.canUseRenderer(renderer)) {
@@ -420,12 +420,14 @@ export abstract class UILayer implements UIPlaneElement {
     }
     this.prepareOutput(renderer);
 
-    const pending: Promise<void>[] = [];
+    const materials: Material[] = [];
     this.signalCompilingInternal.emit(
       {
         compileScene: (scene, camera, renderTarget): void => {
-          pending.push(
-            withRenderTarget(renderer, renderTarget, () => compileObject(renderer, scene, camera)),
+          materials.push(
+            ...withRenderTarget(renderer, renderTarget, () =>
+              compileObject(renderer, scene, camera),
+            ),
           );
         },
       },
@@ -433,9 +435,9 @@ export abstract class UILayer implements UIPlaneElement {
     );
 
     if (!this.destroyed) {
-      pending.push(this.output.compile(renderer));
+      materials.push(...this.output.compile(renderer));
     }
-    return Promise.all(pending).then(() => undefined);
+    return whenProgramsReady(renderer, materials);
   }
 
   /**

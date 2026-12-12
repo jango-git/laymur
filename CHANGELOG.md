@@ -3,6 +3,23 @@
 Every notable change to laymur. Versions follow semver; while the major is 0, a minor release may
 break the API, and patch releases before 0.12.0 sometimes did too. Breaking changes are marked.
 
+## 0.34.1 - 2026-12-12
+
+### Changed
+
+- Without `KHR_parallel_shader_compile`, `UILayer.compile()` waits for the link of each program
+  in a timer callback of its own, and the first frame that draws the layer no longer waits for
+  the links.
+
+### Fixed
+
+- `UILayer.compile()` on three r158 to r185 no longer throws a `TypeError` about `isReady` from a
+  timer when a material of the layer is disposed before it resolves, as can happen when elements
+  change or are destroyed and when the layer is destroyed.
+- An element keeps its shader program when it is the only element drawn with it and its texture,
+  mask texture or `zIndex` changes. Before, three.js deleted the program and the next frame built
+  it again, with a stall.
+
 ## 0.34.0 - 2026-12-11
 
 ### Added

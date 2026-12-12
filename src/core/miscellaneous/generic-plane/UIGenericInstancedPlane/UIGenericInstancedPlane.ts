@@ -12,6 +12,7 @@ import type { UITransparencyMode } from "../../UITransparencyMode.js";
 import type { GLProperty, HSLAdjustment, PlaneLayerOutput, PlaneMaskVariant } from "../shared.js";
 import {
   arePropertiesPartiallyCompatible,
+  arePropertiesSameShape,
   cloneGLProperties,
   isSameMaskVariant,
   resolvePropertyUniform,
@@ -29,6 +30,7 @@ import {
   copyBetweenBuffers,
   INITIAL_CAPACITY,
   INSTANCED_PLANE_GEOMETRY,
+  MASK_TEXTURE_UNIFORM,
   shiftBufferRegion,
   writePropertyToArray,
 } from "./UIGenericInstancedPlane.Internal.js";
@@ -60,8 +62,8 @@ export class UIGenericInstancedPlane extends Mesh {
   private readonly layerOutput: PlaneLayerOutput;
   private readonly instancedGeometry: InstancedBufferGeometry;
   private readonly shaderMaterial: ShaderMaterial;
-  private readonly properties: Record<string, GLProperty>;
-  private readonly uniformProperties: Record<string, GLProperty>;
+  private properties: Record<string, GLProperty>;
+  private uniformProperties: Record<string, GLProperty>;
   private readonly layout: PackedLayout;
   private readonly packedAttributes: InstancedBufferAttribute[];
 
@@ -175,12 +177,7 @@ export class UIGenericInstancedPlane extends Mesh {
       this.packedAttributes.push(attribute);
     }
 
-    for (const name in this.uniformProperties) {
-      const { value } = this.uniformProperties[name];
-      const uniform = resolvePropertyUniform(name, this.shaderMaterial);
-      uniform.value = value;
-    }
-    this.shaderMaterial.uniformsNeedUpdate = true;
+    this.writeUniforms();
   }
 
   public get instancesCount(): number {
@@ -415,6 +412,59 @@ export class UIGenericInstancedPlane extends Mesh {
     return newPlane;
   }
 
+  /**
+   * Whether the plane is empty and builds the same shader as a plane of these parameters, so it
+   * can take their textures and other uniform values through {@link rebind}
+   */
+  public canRebind(
+    source: string,
+    properties: Record<string, GLProperty>,
+    transparency: UITransparencyMode,
+    mask: PlaneMaskVariant | null,
+  ): boolean {
+    return (
+      this.instancesCountInternal === 0 &&
+      this.source === source &&
+      this.transparency === transparency &&
+      (this.mask?.program ?? null) === (mask?.program ?? null) &&
+      arePropertiesSameShape(this.properties, properties)
+    );
+  }
+
+  /**
+   * Takes the uniform values of the properties and the mask texture of another plane of the same
+   * shader. The material and its program stay.
+   * @throws If {@link canRebind} is false for the parameters
+   */
+  public rebind(
+    source: string,
+    properties: Record<string, GLProperty>,
+    transparency: UITransparencyMode,
+    mask: PlaneMaskVariant | null,
+  ): void {
+    if (!this.canRebind(source, properties, transparency, mask)) {
+      throw new Error(
+        `UIGenericInstancedPlane.rebind: the plane is not empty or of another shader`,
+      );
+    }
+    this.properties = cloneGLProperties(properties);
+    this.uniformProperties = {};
+    for (const name in this.properties) {
+      if (!this.properties[name].glslTypeInfo.instantiable) {
+        this.uniformProperties[name] = this.properties[name];
+      }
+    }
+    if (this.mask !== null && mask !== null) {
+      this.mask.samplerTexture = mask.samplerTexture;
+      const maskUniform = this.shaderMaterial.uniforms[MASK_TEXTURE_UNIFORM] as
+        { value: unknown } | undefined;
+      if (maskUniform !== undefined) {
+        maskUniform.value = mask.samplerTexture;
+      }
+    }
+    this.writeUniforms();
+  }
+
   public isCompatibleWith(
     source: string,
     properties: Record<string, GLProperty>,
@@ -572,6 +622,16 @@ export class UIGenericInstancedPlane extends Mesh {
       }
       attribute.needsUpdate = true;
     }
+  }
+
+  /** Writes the values of the uniform properties into the material */
+  private writeUniforms(): void {
+    for (const name in this.uniformProperties) {
+      const { value } = this.uniformProperties[name];
+      const uniform = resolvePropertyUniform(name, this.shaderMaterial);
+      uniform.value = value;
+    }
+    this.shaderMaterial.uniformsNeedUpdate = true;
   }
 
   private readonly onBeforeRenderInternal = (renderer: WebGLRenderer): void => {
