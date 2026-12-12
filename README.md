@@ -777,6 +777,26 @@ button.signalPointerClicked.on(({ x, y }) => {
   `signalPointerCancelled` for each pointer event it takes, in layer coordinates and before its
   elements see it. A cancel carries the last position the layer saw.
 
+### Pointers of your own
+
+A `UIViewportLayer` takes the pointer events of the page while `pageInput` is on, the default.
+With it off, the layer takes only the events passed through the
+[pointer methods](#texture-layers), such as those of a cursor the application draws while the
+mouse is captured:
+
+```typescript
+const CURSOR = -1;
+menu.pageInput = false;
+// Each frame and on every click of the captured mouse, in layer coordinates
+menu.movePointer(cursor.x, cursor.y, CURSOR, buttonHeld);
+menu.pressPointer(cursor.x, cursor.y, CURSOR);
+menu.releasePointer(cursor.x, cursor.y, CURSOR, true);
+```
+
+- Turning `pageInput` off cancels every pointer the layer holds, so pass your own after it.
+- With `pageInput` off, call `cancelPointers()` yourself when the window loses focus.
+- Pass identifiers no pointer of the page has, such as negative ones.
+
 ## Micro-transforms
 
 `micro` offsets, scales and rotates an element on top of its layout, without running the solver.

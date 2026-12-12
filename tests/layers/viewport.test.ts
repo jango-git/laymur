@@ -99,6 +99,40 @@ describe("UIViewportLayer", () => {
     layer.destroy();
   });
 
+  it("takes only the pointers passed by hand with page input off", () => {
+    const layer = new UIViewportLayer({ mode: UIMode.INTERACTIVE, pageInput: false });
+    const presses: number[] = [];
+    layer.signalPointerPressed.on((event) => presses.push(event.identifier));
+    window.dispatchEvent(pointer("pointerdown", 50, 50, 1));
+    layer.pressPointer(10, 10, -1);
+    expect(presses).toEqual([-1]);
+    layer.pageInput = true;
+    window.dispatchEvent(pointer("pointerdown", 50, 50, 1));
+    expect(presses).toEqual([-1, 1]);
+    layer.destroy();
+  });
+
+  it("cancels its pointers when page input turns off and ignores the page after", () => {
+    const layer = new UIViewportLayer({ mode: UIMode.INTERACTIVE });
+    const button = new UIDummy(layer, {
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+      mode: UIMode.INTERACTIVE,
+    });
+    const events: string[] = [];
+    button.signalPointerCancelled.on(({ identifier }) => events.push(`cancel ${identifier}`));
+    button.signalPointerClicked.on(({ identifier }) => events.push(`click ${identifier}`));
+    window.dispatchEvent(pointer("pointerdown", 50, 550, 1));
+    layer.pageInput = false;
+    window.dispatchEvent(pointer("pointerup", 50, 550, 0));
+    layer.pressPointer(50, 50, -1);
+    layer.releasePointer(50, 50, -1, true);
+    expect(events).toEqual(["cancel 1", "click -1"]);
+    layer.destroy();
+  });
+
   it("ignores presses outside an element viewport", () => {
     let rect = { left: 100, top: 100, right: 300, bottom: 200, width: 200, height: 100 };
     const element = { getBoundingClientRect: () => rect } as unknown as Element;

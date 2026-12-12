@@ -3,6 +3,15 @@
 Every notable change to laymur. Versions follow semver; while the major is 0, a minor release may
 break the API, and patch releases before 0.12.0 sometimes did too. Breaking changes are marked.
 
+## 0.34.2 - 2026-12-12
+
+### Added
+
+- `UIViewportLayer.pageInput`, also an option, turns off the pointer events of the page for the
+  layer, so it takes only those passed through the pointer methods, such as the clicks of a cursor
+  the application draws while the mouse is captured. Turning it off cancels every pointer the layer
+  holds.
+
 ## 0.34.1 - 2026-12-12
 
 ### Changed

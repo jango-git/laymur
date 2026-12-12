@@ -22,12 +22,13 @@ const TEMP_RAY_FAR = new Vector3();
 /**
  * Layer covering a part of the page given by its viewport, the whole window by default. Follows
  * the viewport size through the resize policy and takes pointer input from the window, relative
- * to the viewport.
+ * to the viewport, while {@link pageInput} is on.
  */
 export class UIViewportLayer extends UILayer {
   private readonly viewportInternal: UIViewport;
   private readonly ownsViewport: boolean;
-  private readonly pagePointerInput: UIPagePointerInput;
+  /** Listener of the page while {@link pageInput} is on */
+  private pagePointerInput: UIPagePointerInput | null = null;
   private resizePolicyInternal: UIResizePolicy;
   /** Policy version the layer was last sized by. -1 forces a resize. */
   private appliedPolicyVersion: number;
@@ -75,13 +76,7 @@ export class UIViewportLayer extends UILayer {
     this.appliedPolicyVersion = hasSize ? resizePolicy.version : -1;
     this.appliedScale = scale;
     viewport.signalResized.on(this.onResize);
-    this.pagePointerInput = new UIPagePointerInput({
-      onPointerDown: this.onPointerDown,
-      onPointerMove: this.onPointerMove,
-      onPointerUp: this.onPointerUp,
-      onPointerCancel: this.onPointerCancel,
-      onFocusLost: this.onFocusLost,
-    });
+    this.pageInput = options?.pageInput ?? true;
   }
 
   /** Part of the page the layer covers */
@@ -94,10 +89,39 @@ export class UIViewportLayer extends UILayer {
     return this.resizePolicyInternal;
   }
 
+  /**
+   * Whether the layer takes the pointer events of the page. Turned off, it takes only the events
+   * passed through the pointer methods, such as those of a cursor drawn by the application while
+   * the mouse is captured, and cancelling them when the window loses focus is left to the
+   * application. Turning it off cancels the pointers the layer holds.
+   */
+  public get pageInput(): boolean {
+    return this.pagePointerInput !== null;
+  }
+
   public set resizePolicy(value: UIResizePolicy) {
     if (this.resizePolicyInternal !== value) {
       this.resizePolicyInternal = value;
       this.appliedPolicyVersion = -1;
+    }
+  }
+
+  public set pageInput(value: boolean) {
+    if (value === this.pageInput || this.destroyed) {
+      return;
+    }
+    if (value) {
+      this.pagePointerInput = new UIPagePointerInput({
+        onPointerDown: this.onPointerDown,
+        onPointerMove: this.onPointerMove,
+        onPointerUp: this.onPointerUp,
+        onPointerCancel: this.onPointerCancel,
+        onFocusLost: this.onFocusLost,
+      });
+    } else {
+      this.pagePointerInput?.destroy();
+      this.pagePointerInput = null;
+      this.cancelPointers();
     }
   }
 
@@ -113,7 +137,8 @@ export class UIViewportLayer extends UILayer {
     if (this.ownsViewport) {
       this.viewportInternal.destroy();
     }
-    this.pagePointerInput.destroy();
+    this.pagePointerInput?.destroy();
+    this.pagePointerInput = null;
     super.destroy();
   }
 

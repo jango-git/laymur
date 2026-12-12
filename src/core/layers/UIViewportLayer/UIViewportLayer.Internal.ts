@@ -17,6 +17,8 @@ export interface UIViewportLayerOptions extends Omit<UILayerOptions, "width" | "
    * `UIColorOutput.SRGB` for a render target your code shows without conversion.
    */
   colorOutput: UIColorOutput;
+  /** Whether the layer takes the pointer events of the page, see `UIViewportLayer.pageInput` */
+  pageInput: boolean;
 }
 
 export const VIEWPORT_LAYER_DEFAULT_RESIZE_POLICY = new UIResizePolicyNone();
