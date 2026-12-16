@@ -166,6 +166,7 @@ export type {
   UITextFontFamily,
   UITextFontStyle,
   UITextFontVariant,
+  UITextFontVariantNumeric,
   UITextFontWeight,
   UITextShadow,
   UITextShadowConfig,

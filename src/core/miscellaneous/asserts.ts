@@ -14,6 +14,14 @@ export function assertValidNumber(value: number, subject: string): void {
   }
 }
 
+export function assertVisibleText(value: string, subject: string): void {
+  if (process.env.NODE_ENV !== "production") {
+    if (value.trim() === "") {
+      throw new Error(`${subject}: text must have visible characters`);
+    }
+  }
+}
+
 export function assertNotDestroyed(
   target: { readonly destroyed: boolean },
   kind: string,

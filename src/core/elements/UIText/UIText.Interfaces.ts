@@ -39,6 +39,18 @@ export interface UITextChunk {
   bidiClass: number;
 }
 
+/** Where the text goes on the canvas */
+export interface UITextPlacement {
+  /** Scale the text is drawn at */
+  readonly scale: number;
+  /** Left edge of the box the lines are aligned in, in pixels of the scaled text */
+  readonly x: number;
+  /** Top edge of the first line, in pixels of the scaled text */
+  readonly y: number;
+  /** Width of the box the lines are aligned in, in pixels of the scaled text */
+  readonly width: number;
+}
+
 export interface UITextLine extends UIChunkMetrics {
   chunks: UITextChunk[];
 }

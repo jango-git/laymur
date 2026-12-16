@@ -45,11 +45,17 @@ export interface UITextOptions extends UIElementOptions {
   maxLineWidth: number;
   /** Base direction used for bidirectional text reordering */
   direction: UITextDirection;
-  /** What sets the height of a line */
+  /** What sets the height of a line. The glyphs by default, the font when there is a `reserve`. */
   lineBox: UITextLineBox;
+  /**
+   * Sample of the longest text the element is going to show, or several samples. The element takes
+   * the size of the largest one instead of the size of its content, see `UIText.reserve`.
+   */
+  reserve: string | readonly string[];
 }
 
 export const TEXT_DEFAULT_MAX_LINE_WIDTH = 1024;
 export const TEXT_DEFAULT_RESIZE_MODE = UITextResizeMode.SCALE;
 export const TEXT_DEFAULT_DIRECTION = UITextDirection.AUTO;
 export const TEXT_DEFAULT_LINE_BOX = UITextLineBox.GLYPHS;
+export const TEXT_DEFAULT_RESERVED_LINE_BOX = UITextLineBox.FONT;

@@ -42,6 +42,23 @@ function createKerningContext(nativeLetterSpacing: boolean): UICanvasRenderingCo
   return context as unknown as UICanvasRenderingContext2D;
 }
 
+/** Context whose "1" is 4 pixels wide and lower, "0" 10 pixels and any other character 8 */
+function createProportionalContext(): UICanvasRenderingContext2D {
+  return {
+    font: "",
+    measureText: (text: string): TextMetrics => {
+      const width = [...text].reduce((sum, c) => sum + (c === "1" ? 4 : c === "0" ? 10 : 8), 0);
+      return {
+        width,
+        actualBoundingBoxAscent: text.includes("0") ? 16 : 15,
+        actualBoundingBoxDescent: 0,
+        actualBoundingBoxLeft: 0,
+        actualBoundingBoxRight: width,
+      } as TextMetrics;
+    },
+  } as unknown as UICanvasRenderingContext2D;
+}
+
 function measure(
   text: string,
   style: Partial<UITextStyleConfig>,
@@ -127,6 +144,46 @@ describe("UIText pieces", () => {
       ["b", 2 * CHARACTER + 5],
     ]);
     expect(metrics.width).toBe(3 * CHARACTER + 5);
+  });
+});
+
+describe("tabular digits", () => {
+  const measureTabular = (text: string, isRTL = false) =>
+    measure(text, { fontVariantNumeric: "tabular-nums" }, isRTL, createProportionalContext());
+
+  it("stand centered in columns as wide as the widest digit", () => {
+    const { pieces, metrics } = measureTabular("+10,7");
+    expect(pieces.map(({ text, x }) => [text, x])).toEqual([
+      ["+", 0],
+      ["1", 8 + 3],
+      ["0", 18],
+      [",", 28],
+      ["7", 36 + 1],
+    ]);
+    expect(metrics.width).toBe(46);
+  });
+
+  it("make numbers with as many digits as large", () => {
+    expect(measureTabular("1").metrics).toEqual(measureTabular("0").metrics);
+    expect(measureTabular("111").metrics).toEqual(measureTabular("708").metrics);
+  });
+
+  it("leave text without digits whole", () => {
+    expect(measureTabular("abc").pieces).toEqual([{ text: "abc", x: 0 }]);
+  });
+
+  it("leave a keycap whole", () => {
+    expect(measureTabular("1\uFE0F\u20E3").pieces).toHaveLength(1);
+  });
+
+  it("keep the signs of a number on their side in right-to-left text", () => {
+    const order = (text: string): string =>
+      measureTabular(text, true)
+        .pieces.map((piece) => piece.text)
+        .join("");
+    expect(order("50%")).toBe("50%");
+    expect(order("$1,250")).toBe("$1,250");
+    expect(order("\u05D050%")).toBe("50%\u05D0");
   });
 });
 

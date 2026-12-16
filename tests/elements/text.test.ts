@@ -4,11 +4,25 @@ import type { UITextOptions } from "../../src/core/index.js";
 import {
   UIAspectConstraint,
   UIText,
+  UITextLineBox,
   UITextResizeMode,
   UIWidthConstraint,
 } from "../../src/core/index.js";
 import { createLayer } from "../helpers/elements.js";
 import { CHARACTER_WIDTH } from "../setup.js";
+
+/** Draws the text on the next update and gives the scales and the places its pieces are drawn at */
+function recordDrawing(layer: ReturnType<typeof createLayer>, text: UIText) {
+  const { context } = (text as unknown as { surface: { context: object } }).surface;
+  const scales: number[] = [];
+  const pieces: [string, number, number][] = [];
+  Object.assign(context, {
+    scale: (x: number): number => scales.push(x),
+    fillText: (piece: string, x: number, y: number): number => pieces.push([piece, x, y]),
+  });
+  layer.update(0);
+  return { scale: scales[scales.length - 1], pieces };
+}
 
 const FONT_SIZE = 20;
 const CHARACTER = FONT_SIZE * CHARACTER_WIDTH;
@@ -127,6 +141,93 @@ describe("UIText", () => {
     const { layer, text } = createText("aaaa\u00A0bbbb", { maxLineWidth: 5 * CHARACTER });
     const { text: line } = createText("aaaa");
     expect(text.height).toBe(line.height);
+    layer.destroy();
+  });
+
+  it("takes the size of its reserve and solves no constraints when the content changes", () => {
+    const { layer, text } = createText("7", { reserve: "0000" });
+    new UIAspectConstraint(text);
+    layer.update(0);
+    const aspects: number[] = [];
+    text.signalContentAspectChanged.on((aspect) => aspects.push(aspect));
+    const { version } = layer.solverWrapper;
+    for (const content of ["1234", "", "far too long for it", "a\nb\nc"]) {
+      text.content = content;
+      layer.update(0);
+    }
+    text.content = [{ text: "1", style: { strokes: [{ paint: "#000", thickness: 5 }] } }];
+    layer.update(0);
+    expect(text.width).toBe(4 * CHARACTER);
+    expect(layer.solverWrapper.version).toBe(version);
+    expect(aspects).toEqual([]);
+    layer.destroy();
+  });
+
+  it("reserves the largest width and height of several samples", () => {
+    const { layer, text } = createText("a", { reserve: ["abcdef", "ab\nab"] });
+    const { text: wide } = createText("abcdef", { lineBox: UITextLineBox.FONT });
+    const { text: high } = createText("ab\nab", { lineBox: UITextLineBox.FONT });
+    expect(text.width).toBeCloseTo(wide.width, 6);
+    expect(text.height).toBeCloseTo(high.height, 6);
+    layer.destroy();
+  });
+
+  it("follows a new reserve, and its content again once the reserve is emptied", () => {
+    const { layer, text } = createText("ab", { reserve: "0000" });
+    text.reserve = "000000";
+    layer.update(0);
+    expect(text.width).toBe(6 * CHARACTER);
+    expect(text.lineBox).toBe(UITextLineBox.FONT);
+    text.reserve = [];
+    layer.update(0);
+    expect(text.width).toBe(2 * CHARACTER);
+    expect(text.lineBox).toBe(UITextLineBox.GLYPHS);
+    layer.destroy();
+  });
+
+  it("aligns the content in the reserve by the align of its style", () => {
+    for (const [align, x] of [
+      ["left", 0],
+      ["center", 1.5 * CHARACTER],
+      ["right", 3 * CHARACTER],
+    ] as const) {
+      const { layer, text } = createText("7", {
+        reserve: "0000",
+        commonStyle: { fontSize: FONT_SIZE, align },
+      });
+      expect(recordDrawing(layer, text)).toEqual({ scale: 1, pieces: [["7", x, 16]] });
+      layer.destroy();
+    }
+  });
+
+  it("scales content down to its reserve and centers it vertically", () => {
+    const { layer, text } = createText("abcdefgh", { reserve: "0000" });
+    const { scale, pieces } = recordDrawing(layer, text);
+    expect(scale).toBe(0.5);
+    expect(pieces).toEqual([["abcdefgh", 0, 10 + 16]]);
+    layer.destroy();
+  });
+
+  it("wraps content in BREAK mode at the width given to the reserve", () => {
+    const { layer, text } = createText("aaaa bbbb", {
+      reserve: "aaaa aaaa",
+      resizeMode: UITextResizeMode.BREAK,
+    });
+    new UIWidthConstraint(text, { width: 5 * CHARACTER });
+    layer.update(0);
+    const { height } = text;
+    text.content = "a";
+    layer.update(0);
+    expect(text.width).toBe(5 * CHARACTER);
+    expect(text.height).toBe(height);
+    expect(height).toBeGreaterThan(1.5 * FONT_SIZE);
+    layer.destroy();
+  });
+
+  it("refuses a reserve without visible characters", () => {
+    expect(() => createText("ab", { reserve: " " })).toThrow();
+    const { layer, text } = createText("ab");
+    expect(() => (text.reserve = ["00", ""])).toThrow();
     layer.destroy();
   });
 

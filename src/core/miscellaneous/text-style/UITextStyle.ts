@@ -12,6 +12,7 @@ import type {
   UITextFontFamily,
   UITextFontStyle,
   UITextFontVariant,
+  UITextFontVariantNumeric,
   UITextFontWeight,
   UITextPaintBox,
   UITextShadow,
@@ -27,6 +28,7 @@ import {
   TEXT_STYLE_DEFAULT_FONT_SIZE,
   TEXT_STYLE_DEFAULT_FONT_STYLE,
   TEXT_STYLE_DEFAULT_FONT_VARIANT,
+  TEXT_STYLE_DEFAULT_FONT_VARIANT_NUMERIC,
   TEXT_STYLE_DEFAULT_FONT_WEIGHT,
   TEXT_STYLE_DEFAULT_LETTER_SPACING,
   TEXT_STYLE_DEFAULT_LINE_HEIGHT,
@@ -49,6 +51,7 @@ const TEXT_STYLE_DEFAULTS: Readonly<UIResolvedTextStyle> = {
   fontSize: TEXT_STYLE_DEFAULT_FONT_SIZE,
   fontStyle: TEXT_STYLE_DEFAULT_FONT_STYLE,
   fontVariant: TEXT_STYLE_DEFAULT_FONT_VARIANT,
+  fontVariantNumeric: TEXT_STYLE_DEFAULT_FONT_VARIANT_NUMERIC,
   fontWeight: TEXT_STYLE_DEFAULT_FONT_WEIGHT,
   lineHeight: TEXT_STYLE_DEFAULT_FONT_SIZE * TEXT_STYLE_DEFAULT_LINE_HEIGHT,
   letterSpacing: TEXT_STYLE_DEFAULT_LETTER_SPACING,
@@ -160,6 +163,7 @@ export class UITextStyle {
     this.fontSize = config?.fontSize;
     this.fontStyle = config?.fontStyle;
     this.fontVariant = config?.fontVariant;
+    this.fontVariantNumeric = config?.fontVariantNumeric;
     this.fontWeight = config?.fontWeight;
     this.lineHeight = config?.lineHeight;
     this.letterSpacing = config?.letterSpacing;
@@ -198,6 +202,10 @@ export class UITextStyle {
 
   public get fontVariant(): UITextFontVariant | undefined {
     return this.values.fontVariant;
+  }
+
+  public get fontVariantNumeric(): UITextFontVariantNumeric | undefined {
+    return this.values.fontVariantNumeric;
   }
 
   public get fontWeight(): UITextFontWeight | undefined {
@@ -271,6 +279,11 @@ export class UITextStyle {
   /** `small-caps` draws lowercase letters as small capitals */
   public set fontVariant(value: UITextFontVariant | undefined) {
     this.setValue("fontVariant", value);
+  }
+
+  /** `tabular-nums` gives the digits 0 to 9 the same room */
+  public set fontVariantNumeric(value: UITextFontVariantNumeric | undefined) {
+    this.setValue("fontVariantNumeric", value);
   }
 
   public set fontWeight(value: UITextFontWeight | undefined) {

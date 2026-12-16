@@ -63,8 +63,8 @@ export function measureTextChunk(
 
   const metrics = context.measureText(text);
   const layout = layoutPieces(context, text, textStyle, metrics, isRTL);
-  let ascent = Math.ceil(metrics.actualBoundingBoxAscent);
-  let descent = Math.ceil(metrics.actualBoundingBoxDescent);
+  let ascent = Math.ceil(layout.ascent);
+  let descent = Math.ceil(layout.descent);
   const width = Math.ceil(layout.advance);
 
   if (

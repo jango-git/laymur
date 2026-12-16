@@ -3,6 +3,21 @@
 Every notable change to laymur. Versions follow semver; while the major is 0, a minor release may
 break the API, and patch releases before 0.12.0 sometimes did too. Breaking changes are marked.
 
+## 0.34.4 - 2026-12-16
+
+### Added
+
+- `UIText.reserve`, also an option, sizes the text by a sample of its longest content or by several
+  samples. Changing the content then keeps the size of the element, and constraints are not solved
+  again. Content that does not fit is scaled down.
+- `fontVariantNumeric: "tabular-nums"` in `UITextStyle` gives every digit the same room, so a
+  number does not change its size or shift its digits while it counts.
+
+### Fixed
+
+- In right-to-left text of browsers without canvas letter spacing, a percent or currency sign of a
+  number with `letterSpacing` stood on the wrong side of it.
+
 ## 0.34.3 - 2026-12-16
 
 ### Changed

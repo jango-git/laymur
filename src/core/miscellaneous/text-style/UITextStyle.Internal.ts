@@ -10,6 +10,12 @@ export type UITextFontStyle = "normal" | "italic" | "oblique";
 export type UITextFontVariant = "normal" | "small-caps";
 
 /**
+ * `tabular-nums` gives the digits 0 to 9 the same room, as in CSS, so numbers with as many digits
+ * are as large and their digits stand in columns
+ */
+export type UITextFontVariantNumeric = "normal" | "tabular-nums";
+
+/**
  * A font family name, or names in order of preference. A generic family (`serif`, `sans-serif`,
  * `monospace`, `system-ui` and the like) is taken as the generic family, any other name as a
  * font of that name.
@@ -92,6 +98,11 @@ export interface UITextStyleConfig {
   fontSize: number;
   fontStyle: UITextFontStyle;
   fontVariant: UITextFontVariant;
+  /**
+   * `tabular-nums` gives the digits 0 to 9 the same room, so numbers with as many digits are as
+   * large and their digits stand in columns. Every digit is as wide as the widest one of the font.
+   */
+  fontVariantNumeric: UITextFontVariantNumeric;
   fontWeight: UITextFontWeight;
   /**
    * Line height in pixels, the distance between baselines, not a multiple of the font size.
@@ -129,6 +140,7 @@ export interface UIResolvedTextStyle {
   fontSize: number;
   fontStyle: UITextFontStyle;
   fontVariant: UITextFontVariant;
+  fontVariantNumeric: UITextFontVariantNumeric;
   fontWeight: UITextFontWeight;
   lineHeight: number;
   letterSpacing: number;
@@ -144,6 +156,7 @@ export const TEXT_STYLE_DEFAULT_FONT_FAMILY = "Arial";
 export const TEXT_STYLE_DEFAULT_FONT_SIZE = 16;
 export const TEXT_STYLE_DEFAULT_FONT_STYLE = "normal" as const;
 export const TEXT_STYLE_DEFAULT_FONT_VARIANT = "normal" as const;
+export const TEXT_STYLE_DEFAULT_FONT_VARIANT_NUMERIC = "normal" as const;
 export const TEXT_STYLE_DEFAULT_FONT_WEIGHT = "normal" as const;
 export const TEXT_STYLE_DEFAULT_LINE_HEIGHT = 1.2;
 export const TEXT_STYLE_DEFAULT_LETTER_SPACING = 0;

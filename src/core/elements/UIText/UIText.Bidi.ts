@@ -18,6 +18,14 @@ const RTL_PATTERN = /[\u0591-\u07FF\u0860-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
 const LTR_PATTERN = /[A-Za-z\u00C0-\u058F\u0900-\u1FFF\u2C00-\uD7FF]/;
 /** European digits, laid out left to right inside any paragraph */
 const NUMBER_PATTERN = /[0-9]/;
+const NUMBER_START_PATTERN = /^[0-9]/;
+const NUMBER_END_PATTERN = /[0-9]$/;
+/**
+ * Currency, percent and other signs that belong to the number they touch, UAX#9 class ET, as the
+ * source of a pattern
+ */
+export const NUMBER_SIGNS_SOURCE = "[\\p{Sc}#%\\u00B0\\u2030-\\u2034]+";
+const NUMBER_SIGNS_PATTERN = new RegExp(`^${NUMBER_SIGNS_SOURCE}$`, "u");
 
 /**
  * Detects the strong directional class of a text by a simplified UAX#9 P2, where the first
@@ -87,6 +95,32 @@ export function detectBidiClass(text: string): number {
   }
 
   return NUMBER_PATTERN.test(text) ? BIDI_LTR : BIDI_NEUTRAL;
+}
+
+/**
+ * Detects the directional classes of the parts of one word. Signs touching a number, such as
+ * a percent sign, take its direction by UAX#9 W5, as they do where the word is drawn whole.
+ * @param texts Parts in logical order
+ */
+export function detectBidiClasses(texts: readonly string[]): number[] {
+  const classes = texts.map(detectBidiClass);
+  const joinSigns = (index: number, neighbour: number, numberPattern: RegExp): void => {
+    if (
+      NUMBER_SIGNS_PATTERN.test(texts[index]) &&
+      classes[neighbour] === BIDI_LTR &&
+      (numberPattern.test(texts[neighbour]) || NUMBER_SIGNS_PATTERN.test(texts[neighbour]))
+    ) {
+      classes[index] = BIDI_LTR;
+    }
+  };
+
+  for (let i = 1; i < texts.length; i++) {
+    joinSigns(i, i - 1, NUMBER_END_PATTERN);
+  }
+  for (let i = texts.length - 2; i >= 0; i--) {
+    joinSigns(i, i + 1, NUMBER_START_PATTERN);
+  }
+  return classes;
 }
 
 /**

@@ -708,6 +708,8 @@ panel.drawRoundedRect(0, 0, 300, 200, 24, {
 - Text is laid out in pixels of its style, and wraps at `maxLineWidth`, 1024 by default. With
   `UITextResizeMode.SCALE`, the default, scaling the element with constraints does not change the
   line breaks. With `BREAK` the text rewraps to the width.
+- A change of the text changes the size of the element, and the layout is solved again. With
+  `reserve` the size stays, see [Text of a fixed size](#text-of-a-fixed-size).
 - Right-to-left and mixed-direction text is reordered by the direction of its first strong
   character, or by `direction`.
 - A gradient is laid over the box of what it fills, in fractions of that box from its top left
@@ -718,12 +720,44 @@ panel.drawRoundedRect(0, 0, 300, 200, 24, {
 - Browsers without letter spacing on a 2D canvas get `letterSpacing` by placing letters one by
   one. There, words in scripts whose letters join or combine, such as Arabic and Devanagari, are
   drawn without it.
+- With `fontVariantNumeric: "tabular-nums"` every digit takes the room of the largest one, so
+  numbers with as many digits are as large and their digits stand in columns.
 - With `lineBox: UITextLineBox.FONT` the height of a line comes from the font metrics, so texts of
   one font aligned by an edge share the baseline.
 - `UIGraphics` keeps its shapes until `clear()`. They are drawn in a box as large as the width and
   height the element is created with, y pointing down, and the box is stretched over the element.
 - Text enlarged by a micro-transform is not redrawn and blurs. Enlarge it with constraints to
   keep it sharp.
+
+### Text of a fixed size
+
+For counters, timers and buttons whose label changes, give the text a sample of the longest
+content it is going to show. The element takes the size of the sample and keeps it, and changing
+the content moves nothing laid out against it.
+
+```typescript
+const ammo = new UIText(layer, "30", {
+  reserve: "000",
+  commonStyle: { fontSize: 48, align: "right", fontVariantNumeric: "tabular-nums" },
+});
+
+const action = new UIText(layer, "BUY", {
+  reserve: ["BUY", "EQUIP", "NOT ENOUGH COINS"],
+  commonStyle: { fontSize: 32, align: "center" },
+});
+
+ammo.content = "7";
+```
+
+- Several samples reserve the largest width and the largest height among them. They are laid out
+  in `commonStyle`.
+- The content is aligned in the reserve by `align` and centered vertically. Content that does not
+  fit is scaled down. Without `tabular-nums` some digits of a font may be wider than the zeros of
+  a sample.
+- Neighbors are laid out against the reserve, not the glyphs. Align the content to the side of the
+  neighbor that has to stay close to it.
+- Lines are as high as the font, `UITextLineBox.FONT`, unless `lineBox` is set.
+- `reserve = []` sizes the element by its content again.
 
 ## Input
 

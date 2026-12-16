@@ -13,7 +13,7 @@ import {
 import { UITextStyle } from "../../miscellaneous/text-style/UITextStyle.js";
 import { reorderVisually } from "./UIText.Bidi.js";
 import { applyFontStyle } from "./UIText.Font.js";
-import type { UITextChunk, UITextLine } from "./UIText.Interfaces.js";
+import type { UITextChunk, UITextLine, UITextPlacement } from "./UIText.Interfaces.js";
 import { calculateTextSize } from "./UIText.Measuring.js";
 
 /** Color the silhouette casting a shadow is drawn with. The shadow takes only its alpha. */
@@ -50,50 +50,46 @@ function resolveAlign(align: UITextAlign, isRTL: boolean): "left" | "center" | "
 /**
  * Places the visible chunks of the lines. Chunks are laid out left to right after visual
  * reordering, so x stays the left edge.
+ * @param placement Box the lines are aligned in
  * @returns Chunks with visible glyphs and their places
  */
 function placeChunks(
   lines: UITextLine[],
   isRTL: boolean,
-  paddingTop: number,
-  paddingLeft: number,
+  placement: UITextPlacement,
 ): UIPlacedChunk[] {
-  const textSize = calculateTextSize(lines);
-  const textBox: UIPaintBox = {
-    x: paddingLeft,
-    y: paddingTop,
-    width: textSize.width,
-    height: textSize.height,
-  };
-
-  const placed: UIPlacedChunk[] = [];
-  let currentY = paddingTop;
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-
+  const lineLefts = lines.map((line) => {
     const firstAlign = line.chunks[0]?.style.align ?? TEXT_STYLE_DEFAULT_ALIGN;
     const isUniformAlign = line.chunks.every((c) => c.style.align === firstAlign);
     const lineAlign = resolveAlign(isUniformAlign ? firstAlign : TEXT_STYLE_DEFAULT_ALIGN, isRTL);
 
-    let offsetX = 0;
+    const room = placement.width - line.width;
+    return placement.x + (lineAlign === "center" ? room / 2 : lineAlign === "right" ? room : 0);
+  });
 
-    if (lineAlign === "center") {
-      offsetX = (textSize.width - line.width) / 2;
-    } else if (lineAlign === "right") {
-      offsetX = textSize.width - line.width;
-    }
+  const textLeft = Math.min(...lineLefts);
+  const textBox: UIPaintBox = {
+    x: textLeft,
+    y: placement.y,
+    width: Math.max(...lines.map((line, i) => lineLefts[i] + line.width)) - textLeft,
+    height: calculateTextSize(lines).height,
+  };
 
+  const placed: UIPlacedChunk[] = [];
+  let currentY = placement.y;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     currentY += i === 0 ? line.baseline : line.lineHeight;
 
     const lineBox: UIPaintBox = {
-      x: paddingLeft + offsetX,
+      x: lineLefts[i],
       y: currentY - line.baseline,
       width: line.width,
       height: line.height,
     };
 
-    let currentX = paddingLeft + offsetX + line.overhangLeft;
+    let currentX = lineLefts[i] + line.overhangLeft;
 
     for (const chunk of reorderVisually(line.chunks, isRTL)) {
       if (chunk.text.trim() !== "") {
@@ -272,13 +268,13 @@ export function renderTextLines(
   context: UICanvasRenderingContext2D,
   lines: UITextLine[],
   isRTL: boolean,
-  paddingTop: number,
-  paddingLeft: number,
+  placement: UITextPlacement,
 ): void {
+  context.scale(placement.scale, placement.scale);
   context.direction = isRTL ? "rtl" : "ltr";
   context.textAlign = "left";
 
-  const placed = placeChunks(lines, isRTL, paddingTop, paddingLeft);
+  const placed = placeChunks(lines, isRTL, placement);
   drawShadows(context, placed);
   drawStrokes(context, placed);
   drawFills(context, placed);
