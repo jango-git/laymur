@@ -1,7 +1,6 @@
-import type { Group, Matrix4, Object3D } from "three";
+import type { Matrix4, Object3D } from "three";
 import { Matrix3 } from "three";
 
-import { isRenderable } from "../../renderables.js";
 import type { UITransparencyMode } from "../../UITransparencyMode.js";
 import type {
   GLProperty,
@@ -19,6 +18,7 @@ import {
 } from "../shared.js";
 import { UIGenericInstancedPlane } from "../UIGenericInstancedPlane/UIGenericInstancedPlane.js";
 import type { PlaneDescriptor, PlaneState } from "./UIGenericPlaneRegistry.Internal.js";
+import { UIOrderedObjects } from "./UIGenericPlaneRegistry.Objects.js";
 
 /**
  * Batches shader planes into instanced meshes in depth order.
@@ -53,9 +53,7 @@ export class UIPlaneRegistry {
 
   private readonly orderedMeshes: UIGenericInstancedPlane[] = [];
   private readonly handlerToDescriptor: Map<number, PlaneDescriptor> = new Map();
-  private readonly objectToDepth: Map<Object3D, number> = new Map();
-  /** Draw order slot of each ordered object, as of the last structural flush */
-  private readonly objectToSlot: Map<Object3D, number> = new Map();
+  private readonly orderedObjects: UIOrderedObjects;
 
   private readonly pendingCreate: Set<number> = new Set();
   private readonly pendingDelete: Set<number> = new Set();
@@ -69,6 +67,7 @@ export class UIPlaneRegistry {
   constructor(parent: Object3D, layerOutput: PlaneLayerOutput) {
     this.parent = parent;
     this.layerOutput = layerOutput;
+    this.orderedObjects = new UIOrderedObjects(parent);
   }
 
   /** Grows with every change of the planes or of the ordered objects */
@@ -76,11 +75,17 @@ export class UIPlaneRegistry {
     return this.versionInternal;
   }
 
-  /** Sum of the versions of the textures sampled by the planes, see UIGenericInstancedPlane */
+  /**
+   * Sum of the versions of the textures sampled by the meshes that are drawn, see
+   * UIGenericInstancedPlane. A mesh of hidden planes only is left out, and showing one of its
+   * planes grows {@link version}.
+   */
   public get textureVersion(): number {
     let version = 0;
     for (const mesh of this.orderedMeshes) {
-      version += mesh.textureVersion;
+      if (mesh.visible) {
+        version += mesh.textureVersion;
+      }
     }
     return version;
   }
@@ -305,28 +310,13 @@ export class UIPlaneRegistry {
    * inside it, and of the groups inside it, is managed by the registry.
    */
   public insertOrderedObject(object: Object3D, depth: number): void {
+    this.orderedObjects.insert(object, depth);
     this.versionInternal++;
-    if (this.objectToDepth.has(object)) {
-      throw new Error(
-        `UIPlaneRegistry.insertOrderedObject: object ${object.id} is already inserted`,
-      );
-    }
-
-    this.objectToDepth.set(object, depth);
-    this.parent.add(object);
     this.needsFlush = true;
   }
 
   public setOrderedObjectDepth(object: Object3D, depth: number): void {
-    const currentDepth = this.objectToDepth.get(object);
-    if (currentDepth === undefined) {
-      throw new Error(
-        `UIPlaneRegistry.setOrderedObjectDepth: object ${object.id} not found; it may be removed already`,
-      );
-    }
-
-    if (currentDepth !== depth) {
-      this.objectToDepth.set(object, depth);
+    if (this.orderedObjects.setDepth(object, depth)) {
       this.needsFlush = true;
       this.versionInternal++;
     }
@@ -334,15 +324,8 @@ export class UIPlaneRegistry {
 
   /** The meshes the object separated merge back on flush() */
   public removeOrderedObject(object: Object3D): void {
+    this.orderedObjects.remove(object);
     this.versionInternal++;
-    if (!this.objectToDepth.delete(object)) {
-      throw new Error(
-        `UIPlaneRegistry.removeOrderedObject: object ${object.id} not found; it may be removed already`,
-      );
-    }
-
-    this.objectToSlot.delete(object);
-    this.parent.remove(object);
     this.needsFlush = true;
   }
 
@@ -354,9 +337,7 @@ export class UIPlaneRegistry {
     if (this.needsFlush) {
       this.flushStructure();
     }
-    for (const [object, slot] of this.objectToSlot) {
-      this.applyObjectOrder(object, slot);
-    }
+    this.orderedObjects.applyOrder();
   }
 
   /**
@@ -371,8 +352,7 @@ export class UIPlaneRegistry {
     this.orderedMeshes.length = 0;
     this.handlerToState.clear();
     this.handlerToDescriptor.clear();
-    this.objectToDepth.clear();
-    this.objectToSlot.clear();
+    this.orderedObjects.clear();
     this.pendingCreate.clear();
     this.pendingDelete.clear();
     this.pendingRelocate.clear();
@@ -396,34 +376,32 @@ export class UIPlaneRegistry {
 
   private processDeletes(): void {
     for (const handler of this.pendingDelete) {
-      const descriptor = this.handlerToDescriptor.get(handler);
-      if (!descriptor) {
-        continue;
-      }
-
-      const { mesh, instanceIndex } = descriptor;
-
-      mesh.removeAt(instanceIndex);
-      this.shiftHandlerIndices(mesh, instanceIndex + 1, -1);
-      this.handlerToDescriptor.delete(handler);
+      this.detachInstance(handler);
     }
   }
 
   private processRelocates(): void {
     for (const handler of this.pendingRelocate) {
-      const descriptor = this.handlerToDescriptor.get(handler);
-      if (!descriptor) {
-        continue;
+      if (this.detachInstance(handler)) {
+        this.pendingCreate.add(handler);
       }
-
-      const { mesh, instanceIndex } = descriptor;
-
-      mesh.removeAt(instanceIndex);
-      this.shiftHandlerIndices(mesh, instanceIndex + 1, -1);
-      this.handlerToDescriptor.delete(handler);
-
-      this.pendingCreate.add(handler);
     }
+  }
+
+  /**
+   * Takes the plane out of its mesh
+   * @returns False if it was in none
+   */
+  private detachInstance(handler: number): boolean {
+    const descriptor = this.handlerToDescriptor.get(handler);
+    if (descriptor === undefined) {
+      return false;
+    }
+    const { mesh, instanceIndex } = descriptor;
+    mesh.removeAt(instanceIndex);
+    this.shiftHandlerIndices(mesh, instanceIndex + 1, -1);
+    this.handlerToDescriptor.delete(handler);
+    return true;
   }
 
   private processCreates(): void {
@@ -551,7 +529,7 @@ export class UIPlaneRegistry {
    * an object may move into a mesh whose planes stayed in place.
    */
   private splitAtObjects(): void {
-    for (const depth of this.objectToDepth.values()) {
+    for (const depth of this.orderedObjects.getDepths()) {
       for (let i = 0; i < this.orderedMeshes.length; i++) {
         const mesh = this.orderedMeshes[i];
         if (mesh.instancesCount < 2) {
@@ -564,15 +542,6 @@ export class UIPlaneRegistry {
         }
       }
     }
-  }
-
-  private hasObjectBetween(minZ: number, maxZ: number): boolean {
-    for (const depth of this.objectToDepth.values()) {
-      if (minZ <= depth && depth < maxZ) {
-        return true;
-      }
-    }
-    return false;
   }
 
   private mergeCompatibleNeighbors(): void {
@@ -591,7 +560,7 @@ export class UIPlaneRegistry {
 
       if (
         leftMaxZ < rightMinZ &&
-        !this.hasObjectBetween(leftMaxZ, rightMinZ) &&
+        !this.orderedObjects.hasBetween(leftMaxZ, rightMinZ) &&
         left.canMerge(right)
       ) {
         const indexOffset = left.instancesCount;
@@ -664,49 +633,14 @@ export class UIPlaneRegistry {
     }
   }
 
+  /** Runs after the empty meshes are removed, so every mesh has a depth */
   private syncSceneOrder(): void {
-    this.orderedMeshes.sort((a, b) => {
-      const aZ = a.instancesCount > 0 ? a.getDepthAt(0) : 0;
-      const bZ = b.instancesCount > 0 ? b.getDepthAt(0) : 0;
-      return aZ - bZ;
-    });
-
-    const objects = [...this.objectToDepth].sort((a, b) => a[1] - b[1]);
-    let objectIndex = 0;
-    let slot = 0;
-
-    for (const mesh of this.orderedMeshes) {
-      const meshZ = mesh.instancesCount > 0 ? mesh.getDepthAt(0) : 0;
-      while (objectIndex < objects.length && objects[objectIndex][1] < meshZ) {
-        this.objectToSlot.set(objects[objectIndex++][0], slot++);
-      }
-      mesh.renderOrder = slot++;
+    this.orderedMeshes.sort((a, b) => a.getDepthAt(0) - b.getDepthAt(0));
+    const slots = this.orderedObjects.assignSlots(
+      this.orderedMeshes.map((mesh) => mesh.getDepthAt(0)),
+    );
+    for (let i = 0; i < slots.length; i++) {
+      this.orderedMeshes[i].renderOrder = slots[i];
     }
-
-    while (objectIndex < objects.length) {
-      this.objectToSlot.set(objects[objectIndex++][0], slot++);
-    }
-  }
-
-  /**
-   * Gives the renderables of an object renderOrders from its slot up to the next one, in the
-   * order of the scene graph, and its groups the group order of the planes
-   */
-  private applyObjectOrder(object: Object3D, slot: number): void {
-    let count = 0;
-    object.traverse((child) => {
-      if (isRenderable(child)) {
-        count++;
-      }
-    });
-    let index = 0;
-    const groupOrder = this.parent.renderOrder;
-    object.traverse((child) => {
-      if (isRenderable(child)) {
-        child.renderOrder = slot + index++ / count;
-      } else if ((child as Partial<Group>).isGroup === true) {
-        child.renderOrder = groupOrder;
-      }
-    });
   }
 }

@@ -1,7 +1,6 @@
 import {
   DoubleSide,
   Float32BufferAttribute,
-  InstancedBufferAttribute,
   InstancedBufferGeometry,
   Matrix3,
   Matrix4,
@@ -48,9 +47,6 @@ export const INSTANCED_PLANE_GEOMETRY = ((): InstancedBufferGeometry => {
 
   return geometry;
 })();
-
-export const CAPACITY_STEP = 4;
-export const INITIAL_CAPACITY = 1;
 
 const TEMP_COLOR_VECTOR = new Vector4();
 
@@ -152,10 +148,6 @@ export function buildPlaneLayout(
   }
 
   return buildPackedLayout(specs);
-}
-
-export function buildPackedAttribute(itemSize: number, capacity: number): InstancedBufferAttribute {
-  return new InstancedBufferAttribute(new Float32Array(capacity * itemSize), itemSize);
 }
 
 /**
@@ -308,35 +300,4 @@ export function buildMaterial(
   }
 
   return { material, varyingRowCount: packed.rowCount };
-}
-
-/** Moves `count` items by `delta` items within the array. Overlapping ranges are handled. */
-export function shiftBufferRegion(
-  array: Float32Array,
-  itemSize: number,
-  fromIndex: number,
-  count: number,
-  delta: number,
-): void {
-  if (count <= 0 || delta === 0) {
-    return;
-  }
-
-  const srcOffset = fromIndex * itemSize;
-  const dstOffset = (fromIndex + delta) * itemSize;
-  const length = count * itemSize;
-
-  array.copyWithin(dstOffset, srcOffset, srcOffset + length);
-}
-
-export function copyBetweenBuffers(
-  src: Float32Array,
-  srcOffset: number,
-  dst: Float32Array,
-  dstOffset: number,
-  length: number,
-): void {
-  for (let i = 0; i < length; i++) {
-    dst[dstOffset + i] = src[srcOffset + i];
-  }
 }

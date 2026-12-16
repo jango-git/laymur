@@ -48,6 +48,12 @@ export interface PackedColumn extends PackedColumnSpec {
   componentOffset: number;
 }
 
+/** Where one float of a field is stored within the attributes of an instance */
+export interface PackedComponent {
+  attributeIndex: number;
+  componentOffset: number;
+}
+
 /**
  * A field placed into packed attributes. Expression is the GLSL that reads it back from them in
  * the vertex shader.
@@ -195,6 +201,22 @@ export function resolvePackedField(layout: PackedLayout, name: string): PackedFi
     throw new Error(`resolvePackedField.name: unknown field "${name}"`);
   }
   return field;
+}
+
+/** @param sourceOffset Index of the float in the flattened value of the field */
+export function resolvePackedComponent(field: PackedField, sourceOffset: number): PackedComponent {
+  const column = field.columns.find(
+    (candidate) =>
+      candidate.sourceOffset <= sourceOffset &&
+      sourceOffset < candidate.sourceOffset + candidate.size,
+  );
+  if (column === undefined) {
+    throw new Error(`resolvePackedComponent.sourceOffset: ${sourceOffset} is not stored`);
+  }
+  return {
+    attributeIndex: column.attributeIndex,
+    componentOffset: column.componentOffset + sourceOffset - column.sourceOffset,
+  };
 }
 
 /**

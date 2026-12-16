@@ -56,8 +56,8 @@ export class UISceneWrapper implements UISceneWrapperView {
   }
 
   /**
-   * Sum of the versions of the textures sampled by the planes, as of the last flush. It grows
-   * when such a texture is uploaded again.
+   * Sum of the versions of the textures sampled by the planes that are drawn, as of the last
+   * flush. It changes when such a texture is uploaded again.
    */
   public get textureVersion(): number {
     return this.planeRegistry.textureVersion;

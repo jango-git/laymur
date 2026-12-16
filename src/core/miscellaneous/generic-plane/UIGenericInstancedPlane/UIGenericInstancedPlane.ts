@@ -1,10 +1,4 @@
-import type {
-  InstancedBufferAttribute,
-  InstancedBufferGeometry,
-  Matrix4,
-  ShaderMaterial,
-  WebGLRenderer,
-} from "three";
+import type { InstancedBufferGeometry, Matrix4, ShaderMaterial, WebGLRenderer } from "three";
 import { Mesh, Texture } from "three";
 
 import { assertVaryingBudget, assertVertexAttributeBudget } from "../../asserts.js";
@@ -18,24 +12,24 @@ import {
   resolvePropertyUniform,
   TRANSFORM_DEPTH_OFFSET,
 } from "../shared.js";
+import { UIPackedInstanceBuffer } from "./UIGenericInstancedPlane.Buffer.js";
 import {
   buildMaterial,
-  buildPackedAttribute,
   buildPlaneLayout,
   BUILTIN_BLEND,
   BUILTIN_HSL,
   BUILTIN_TRANSFORM,
   BUILTIN_VISIBILITY,
-  CAPACITY_STEP,
-  copyBetweenBuffers,
-  INITIAL_CAPACITY,
   INSTANCED_PLANE_GEOMETRY,
   MASK_TEXTURE_UNIFORM,
-  shiftBufferRegion,
   writePropertyToArray,
 } from "./UIGenericInstancedPlane.Internal.js";
-import type { PackedField, PackedLayout } from "./UIGenericInstancedPlane.Layout.js";
-import { packedAttributeName, resolvePackedField } from "./UIGenericInstancedPlane.Layout.js";
+import type {
+  PackedComponent,
+  PackedField,
+  PackedLayout,
+} from "./UIGenericInstancedPlane.Layout.js";
+import { resolvePackedComponent, resolvePackedField } from "./UIGenericInstancedPlane.Layout.js";
 
 const TEMP_FIELD_VALUES = new Float32Array(16);
 
@@ -47,7 +41,11 @@ const TEMP_FIELD_VALUES = new Float32Array(16);
  *
  * Per-instance data (the builtin transform, visibility, blend and HSL plus every instantiable
  * property) is packed into as few vertex attributes as possible, see
- * UIGenericInstancedPlane.Layout.ts. The depth is read back from the packed transform.
+ * UIGenericInstancedPlane.Layout.ts, and stored in UIGenericInstancedPlane.Buffer.ts. The depth
+ * is read back from the packed transform.
+ *
+ * The mesh is visible while at least one of its instances is, so three.js skips a mesh of hidden
+ * instances only. The vertex shader collapses the hidden instances of a visible mesh.
  *
  * A masked plane is a separate shader variant with the fields of its mask program added, and
  * a textured program samples one texture per plane. Unmasked planes pay nothing for masking.
@@ -65,7 +63,7 @@ export class UIGenericInstancedPlane extends Mesh {
   private properties: Record<string, GLProperty>;
   private uniformProperties: Record<string, GLProperty>;
   private readonly layout: PackedLayout;
-  private readonly packedAttributes: InstancedBufferAttribute[];
+  private readonly buffer: UIPackedInstanceBuffer;
 
   private readonly transformField: PackedField;
   private readonly visibilityField: PackedField;
@@ -74,15 +72,14 @@ export class UIGenericInstancedPlane extends Mesh {
   /** Fields of the mask program with their offsets in the packed mask data */
   private readonly maskFields: readonly { field: PackedField; offset: number }[];
 
-  private readonly depthAttributeIndex: number;
-  private readonly depthComponentOffset: number;
+  private readonly depthComponent: PackedComponent;
+  private readonly visibilityComponent: PackedComponent;
 
   private readonly vertexAttributeCount: number;
   private readonly vertexAttributeSubject: string;
   private readonly varyingRowCount: number;
 
-  private capacity: number;
-  private instancesCountInternal: number;
+  private visibleInstancesCount = 0;
 
   constructor(
     source: string,
@@ -90,7 +87,7 @@ export class UIGenericInstancedPlane extends Mesh {
     transparency: UITransparencyMode,
     mask: PlaneMaskVariant | null,
     layerOutput: PlaneLayerOutput,
-    initialCapacity: number = INITIAL_CAPACITY,
+    initialCapacity = 1,
   ) {
     const uniformProperties: Record<string, GLProperty> = {};
     const varyingProperties: Record<string, GLProperty> = {};
@@ -119,6 +116,7 @@ export class UIGenericInstancedPlane extends Mesh {
 
     this.frustumCulled = false;
     this.matrixAutoUpdate = false;
+    this.visible = false;
 
     this.source = source;
     this.transparency = transparency;
@@ -130,7 +128,7 @@ export class UIGenericInstancedPlane extends Mesh {
     this.properties = properties;
     this.uniformProperties = uniformProperties;
     this.layout = layout;
-    this.packedAttributes = [];
+    this.buffer = new UIPackedInstanceBuffer(instancedGeometry, layout, initialCapacity);
 
     this.transformField = resolvePackedField(layout, BUILTIN_TRANSFORM);
     this.visibilityField = resolvePackedField(layout, BUILTIN_VISIBILITY);
@@ -145,16 +143,8 @@ export class UIGenericInstancedPlane extends Mesh {
     }
     this.maskFields = maskFields;
 
-    const depthColumn = this.transformField.columns.find(
-      ({ sourceOffset, size }) =>
-        sourceOffset <= TRANSFORM_DEPTH_OFFSET && TRANSFORM_DEPTH_OFFSET < sourceOffset + size,
-    );
-    if (depthColumn === undefined) {
-      throw new Error(`UIGenericInstancedPlane.constructor: transform layout lacks the depth`);
-    }
-    this.depthAttributeIndex = depthColumn.attributeIndex;
-    this.depthComponentOffset =
-      depthColumn.componentOffset + TRANSFORM_DEPTH_OFFSET - depthColumn.sourceOffset;
+    this.depthComponent = resolvePackedComponent(this.transformField, TRANSFORM_DEPTH_OFFSET);
+    this.visibilityComponent = resolvePackedComponent(this.visibilityField, 0);
 
     this.vertexAttributeCount =
       Object.keys(INSTANCED_PLANE_GEOMETRY.attributes).length + layout.attributeSizes.length;
@@ -164,24 +154,11 @@ export class UIGenericInstancedPlane extends Mesh {
     this.varyingRowCount = varyingRowCount;
     this.onBeforeRender = this.onBeforeRenderInternal;
 
-    this.capacity = Math.max(
-      Math.ceil(initialCapacity / CAPACITY_STEP) * CAPACITY_STEP,
-      CAPACITY_STEP,
-    );
-    this.instancesCountInternal = 0;
-    this.instancedGeometry.instanceCount = 0;
-
-    for (let i = 0; i < layout.attributeSizes.length; i++) {
-      const attribute = buildPackedAttribute(layout.attributeSizes[i], this.capacity);
-      this.instancedGeometry.setAttribute(packedAttributeName(i), attribute);
-      this.packedAttributes.push(attribute);
-    }
-
     this.writeUniforms();
   }
 
   public get instancesCount(): number {
-    return this.instancesCountInternal;
+    return this.buffer.count;
   }
 
   /**
@@ -218,19 +195,14 @@ export class UIGenericInstancedPlane extends Mesh {
     hsl: HSLAdjustment,
     mask: Readonly<Float32Array> | null,
   ): void {
-    if (index < 0 || index > this.instancesCountInternal) {
+    if (index < 0 || index > this.instancesCount) {
       throw new Error(
-        `UIGenericInstancedPlane.insertAt.index: out of bounds (index=${index}, count=${this.instancesCountInternal})`,
+        `UIGenericInstancedPlane.insertAt.index: out of bounds (index=${index}, count=${this.instancesCount})`,
       );
     }
 
-    this.ensureCapacity(this.instancesCountInternal + 1);
-
-    if (index < this.instancesCountInternal) {
-      this.shiftBuffersRight(index, 1);
-    }
-
-    this.writeField(index, this.transformField, transform.elements);
+    this.buffer.insert(index);
+    this.buffer.write(index, this.transformField, transform.elements);
     this.writeVisibility(index, visibility);
     this.writeBlend(index, blend);
     this.writeHSL(index, hsl);
@@ -239,144 +211,83 @@ export class UIGenericInstancedPlane extends Mesh {
       this.writeMask(index, mask);
     }
 
-    this.instancesCountInternal++;
-    this.instancedGeometry.instanceCount = this.instancesCountInternal;
+    if (visibility) {
+      this.setVisibleInstancesCount(this.visibleInstancesCount + 1);
+    }
   }
 
   /** Elements at [index + 1, end) are shifted left */
   public removeAt(index: number): void {
-    if (index < 0 || index >= this.instancesCountInternal) {
-      throw new Error(
-        `UIGenericInstancedPlane.removeAt.index: out of bounds (index=${index}, count=${this.instancesCountInternal})`,
-      );
+    this.assertIndex(index, "removeAt");
+
+    if (this.readVisibility(index)) {
+      this.setVisibleInstancesCount(this.visibleInstancesCount - 1);
     }
 
-    if (index < this.instancesCountInternal - 1) {
-      this.shiftBuffersLeft(index + 1, 1);
-    }
-
-    this.instancesCountInternal--;
-    this.instancedGeometry.instanceCount = this.instancesCountInternal;
+    this.buffer.remove(index);
   }
 
   public setPropertiesAt(index: number, properties: Record<string, GLProperty>): void {
-    if (index < 0 || index >= this.instancesCountInternal) {
-      throw new Error(
-        `UIGenericInstancedPlane.setPropertiesAt.index: out of bounds (index=${index}, count=${this.instancesCountInternal})`,
-      );
-    }
+    this.assertIndex(index, "setPropertiesAt");
 
     this.writeProperties(index, properties);
   }
 
   public setTransformAt(index: number, transform: Matrix4): void {
-    if (index < 0 || index >= this.instancesCountInternal) {
-      throw new Error(
-        `UIGenericInstancedPlane.setTransformAt.index: out of bounds (index=${index}, count=${this.instancesCountInternal})`,
-      );
-    }
+    this.assertIndex(index, "setTransformAt");
 
-    this.writeField(index, this.transformField, transform.elements);
+    this.buffer.write(index, this.transformField, transform.elements);
   }
 
   public setVisibilityAt(index: number, visible: boolean): void {
-    if (index < 0 || index >= this.instancesCountInternal) {
-      throw new Error(
-        `UIGenericInstancedPlane.setVisibilityAt.index: out of bounds (index=${index}, count=${this.instancesCountInternal})`,
-      );
+    this.assertIndex(index, "setVisibilityAt");
+
+    if (this.readVisibility(index) === visible) {
+      return;
     }
 
     this.writeVisibility(index, visible);
+    this.setVisibleInstancesCount(this.visibleInstancesCount + (visible ? 1 : -1));
   }
 
   /** @param blend 1 composites over the destination, 0 adds to it */
   public setBlendAt(index: number, blend: number): void {
-    if (index < 0 || index >= this.instancesCountInternal) {
-      throw new Error(
-        `UIGenericInstancedPlane.setBlendAt.index: out of bounds (index=${index}, count=${this.instancesCountInternal})`,
-      );
-    }
+    this.assertIndex(index, "setBlendAt");
 
     this.writeBlend(index, blend);
   }
 
   public setHSLAt(index: number, hsl: HSLAdjustment): void {
-    if (index < 0 || index >= this.instancesCountInternal) {
-      throw new Error(
-        `UIGenericInstancedPlane.setHSLAt.index: out of bounds (index=${index}, count=${this.instancesCountInternal})`,
-      );
-    }
+    this.assertIndex(index, "setHSLAt");
 
     this.writeHSL(index, hsl);
   }
 
   /** Throws if the plane is not masked */
   public setMaskAt(index: number, mask: Readonly<Float32Array>): void {
-    if (index < 0 || index >= this.instancesCountInternal) {
-      throw new Error(
-        `UIGenericInstancedPlane.setMaskAt.index: out of bounds (index=${index}, count=${this.instancesCountInternal})`,
-      );
-    }
+    this.assertIndex(index, "setMaskAt");
 
     this.writeMask(index, mask);
   }
 
   public getDepthAt(index: number): number {
-    if (index < 0 || index >= this.instancesCountInternal) {
-      throw new Error(
-        `UIGenericInstancedPlane.getDepthAt.index: out of bounds (index=${index}, count=${this.instancesCountInternal})`,
-      );
-    }
+    this.assertIndex(index, "getDepthAt");
 
-    const attribute = this.packedAttributes[this.depthAttributeIndex];
-    return (attribute.array as Float32Array)[
-      index * attribute.itemSize + this.depthComponentOffset
-    ];
+    return this.buffer.read(index, this.depthComponent);
   }
 
   /** Appends the instances of `other`, which is left empty */
   public merge(other: UIGenericInstancedPlane): void {
-    if (other.layout.signature !== this.layout.signature) {
-      throw new Error(`UIGenericInstancedPlane.merge.other: incompatible attribute layout`);
-    }
-
-    if (other.instancesCountInternal === 0) {
-      return;
-    }
-
-    this.ensureCapacity(this.instancesCountInternal + other.instancesCountInternal);
-
-    for (let i = 0; i < this.packedAttributes.length; i++) {
-      const thisAttribute = this.packedAttributes[i];
-      const itemSize = thisAttribute.itemSize;
-
-      copyBetweenBuffers(
-        other.packedAttributes[i].array as Float32Array,
-        0,
-        thisAttribute.array as Float32Array,
-        this.instancesCountInternal * itemSize,
-        other.instancesCountInternal * itemSize,
-      );
-
-      thisAttribute.needsUpdate = true;
-    }
-
-    this.instancesCountInternal += other.instancesCountInternal;
-    this.instancedGeometry.instanceCount = this.instancesCountInternal;
-
-    other.instancesCountInternal = 0;
-    other.instancedGeometry.instanceCount = 0;
+    this.takeTail(other, 0);
   }
 
   /** Moves the instances [atIndex, end) into a new plane and returns it */
   public split(atIndex: number): UIGenericInstancedPlane {
-    if (atIndex <= 0 || atIndex >= this.instancesCountInternal) {
+    if (atIndex <= 0 || atIndex >= this.instancesCount) {
       throw new Error(
-        `UIGenericInstancedPlane.split.atIndex: must be in range (0, count) (atIndex=${atIndex}, count=${this.instancesCountInternal})`,
+        `UIGenericInstancedPlane.split.atIndex: must be in range (0, count) (atIndex=${atIndex}, count=${this.instancesCount})`,
       );
     }
-
-    const tailCount = this.instancesCountInternal - atIndex;
 
     const newPlane = new UIGenericInstancedPlane(
       this.source,
@@ -384,31 +295,10 @@ export class UIGenericInstancedPlane extends Mesh {
       this.transparency,
       this.mask,
       this.layerOutput,
-      tailCount,
+      this.instancesCount - atIndex,
     );
 
-    for (let i = 0; i < this.packedAttributes.length; i++) {
-      const thisAttribute = this.packedAttributes[i];
-      const newAttribute = newPlane.packedAttributes[i];
-      const itemSize = thisAttribute.itemSize;
-
-      copyBetweenBuffers(
-        thisAttribute.array as Float32Array,
-        atIndex * itemSize,
-        newAttribute.array as Float32Array,
-        0,
-        tailCount * itemSize,
-      );
-
-      newAttribute.needsUpdate = true;
-    }
-
-    newPlane.instancesCountInternal = tailCount;
-    newPlane.instancedGeometry.instanceCount = tailCount;
-
-    this.instancesCountInternal = atIndex;
-    this.instancedGeometry.instanceCount = atIndex;
-
+    newPlane.takeTail(this, atIndex);
     return newPlane;
   }
 
@@ -423,7 +313,7 @@ export class UIGenericInstancedPlane extends Mesh {
     mask: PlaneMaskVariant | null,
   ): boolean {
     return (
-      this.instancesCountInternal === 0 &&
+      this.instancesCount === 0 &&
       this.source === source &&
       this.transparency === transparency &&
       (this.mask?.program ?? null) === (mask?.program ?? null) &&
@@ -496,76 +386,30 @@ export class UIGenericInstancedPlane extends Mesh {
     );
   }
 
-  public clearInstances(): void {
-    this.instancesCountInternal = 0;
-    this.instancedGeometry.instanceCount = 0;
-  }
-
   public destroy(): void {
     this.instancedGeometry.dispose();
     this.shaderMaterial.dispose();
-    this.packedAttributes.length = 0;
   }
 
-  private ensureCapacity(requiredCapacity: number): void {
-    if (requiredCapacity <= this.capacity) {
-      return;
-    }
-
-    const newCapacity = Math.ceil(requiredCapacity / CAPACITY_STEP) * CAPACITY_STEP;
-
-    for (let i = 0; i < this.packedAttributes.length; i++) {
-      const oldAttribute = this.packedAttributes[i];
-      const newAttribute = buildPackedAttribute(oldAttribute.itemSize, newCapacity);
-      (newAttribute.array as Float32Array).set(oldAttribute.array);
-
-      this.instancedGeometry.setAttribute(packedAttributeName(i), newAttribute);
-      this.packedAttributes[i] = newAttribute;
-    }
-
-    this.capacity = newCapacity;
-    /*
-     * three.js caches the drawable instance count from the attribute sizes on the first render
-     * and only resets it on dispose. Without this a grown plane keeps drawing the old capacity.
-     */
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- private three.js field
-    (this.instancedGeometry as any)._maxInstanceCount = newCapacity;
-  }
-
-  private shiftBuffersRight(fromIndex: number, delta: number): void {
-    const elementsToMove = this.instancesCountInternal - fromIndex;
-    if (elementsToMove <= 0) {
-      return;
-    }
-
-    for (const attribute of this.packedAttributes) {
-      shiftBufferRegion(
-        attribute.array as Float32Array,
-        attribute.itemSize,
-        fromIndex,
-        elementsToMove,
-        delta,
+  private assertIndex(index: number, method: string): void {
+    if (index < 0 || index >= this.instancesCount) {
+      throw new Error(
+        `UIGenericInstancedPlane.${method}.index: out of bounds (index=${index}, count=${this.instancesCount})`,
       );
-      attribute.needsUpdate = true;
     }
   }
 
-  private shiftBuffersLeft(fromIndex: number, delta: number): void {
-    const elementsToMove = this.instancesCountInternal - fromIndex;
-    if (elementsToMove <= 0) {
-      return;
+  /** Moves the instances [fromIndex, end) of another plane to the end of this one */
+  private takeTail(source: UIGenericInstancedPlane, fromIndex: number): void {
+    let visibleCount = 0;
+    for (let i = fromIndex; i < source.instancesCount; i++) {
+      if (source.readVisibility(i)) {
+        visibleCount++;
+      }
     }
-
-    for (const attribute of this.packedAttributes) {
-      shiftBufferRegion(
-        attribute.array as Float32Array,
-        attribute.itemSize,
-        fromIndex,
-        elementsToMove,
-        -delta,
-      );
-      attribute.needsUpdate = true;
-    }
+    this.buffer.takeTail(source.buffer, fromIndex);
+    this.setVisibleInstancesCount(this.visibleInstancesCount + visibleCount);
+    source.setVisibleInstancesCount(source.visibleInstancesCount - visibleCount);
   }
 
   private writeProperties(index: number, properties: Record<string, GLProperty>): void {
@@ -576,7 +420,7 @@ export class UIGenericInstancedPlane extends Mesh {
         /* The layout of the plane decides, so a plain Matrix3 fits an affine field too */
         const affine = this.properties[name].glslTypeInfo.affine === true;
         writePropertyToArray(value, TEMP_FIELD_VALUES, 0, affine);
-        this.writeField(index, resolvePackedField(this.layout, name), TEMP_FIELD_VALUES);
+        this.buffer.write(index, resolvePackedField(this.layout, name), TEMP_FIELD_VALUES);
       } else {
         const uniform = resolvePropertyUniform(name, this.shaderMaterial);
         uniform.value = value;
@@ -585,21 +429,31 @@ export class UIGenericInstancedPlane extends Mesh {
     }
   }
 
+  /** Shows the mesh while it has visible instances */
+  private setVisibleInstancesCount(count: number): void {
+    this.visibleInstancesCount = count;
+    this.visible = count > 0;
+  }
+
+  private readVisibility(index: number): boolean {
+    return this.buffer.read(index, this.visibilityComponent) >= 0.5;
+  }
+
   private writeVisibility(index: number, visibility: boolean): void {
     TEMP_FIELD_VALUES[0] = visibility ? 1 : 0;
-    this.writeField(index, this.visibilityField, TEMP_FIELD_VALUES);
+    this.buffer.write(index, this.visibilityField, TEMP_FIELD_VALUES);
   }
 
   private writeBlend(index: number, blend: number): void {
     TEMP_FIELD_VALUES[0] = blend;
-    this.writeField(index, this.blendField, TEMP_FIELD_VALUES);
+    this.buffer.write(index, this.blendField, TEMP_FIELD_VALUES);
   }
 
   private writeHSL(index: number, hsl: HSLAdjustment): void {
     TEMP_FIELD_VALUES[0] = hsl.h;
     TEMP_FIELD_VALUES[1] = hsl.s;
     TEMP_FIELD_VALUES[2] = hsl.l;
-    this.writeField(index, this.hslField, TEMP_FIELD_VALUES);
+    this.buffer.write(index, this.hslField, TEMP_FIELD_VALUES);
   }
 
   private writeMask(index: number, mask: Readonly<Float32Array>): void {
@@ -607,20 +461,7 @@ export class UIGenericInstancedPlane extends Mesh {
       throw new Error(`UIGenericInstancedPlane.writeMask: plane is not masked`);
     }
     for (const { field, offset } of this.maskFields) {
-      this.writeField(index, field, mask.subarray(offset));
-    }
-  }
-
-  private writeField(index: number, field: PackedField, values: ArrayLike<number>): void {
-    for (const { attributeIndex, componentOffset, sourceOffset, size } of field.columns) {
-      const attribute = this.packedAttributes[attributeIndex];
-      const array = attribute.array as Float32Array;
-      const offset = index * attribute.itemSize + componentOffset;
-
-      for (let i = 0; i < size; i++) {
-        array[offset + i] = values[sourceOffset + i];
-      }
-      attribute.needsUpdate = true;
+      this.buffer.write(index, field, mask.subarray(offset));
     }
   }
 

@@ -11,6 +11,7 @@ import type {
   PlaneLayerOutput,
 } from "../../core/miscellaneous/generic-plane/shared.js";
 import { resolvePropertyUniform } from "../../core/miscellaneous/generic-plane/shared.js";
+import { growInstancedAttributes } from "../../core/miscellaneous/instancedAttributes.js";
 import { BUILTIN_OFFSET_AGE, BUILTIN_OFFSET_LIFETIME } from "../miscellaneous/miscellaneous.js";
 import {
   buildParticleMaterial,
@@ -212,23 +213,18 @@ export class UIInstancedParticle extends Mesh {
       Math.ceil(Math.max(this.capacity * 2, requiredCapacity) / this.capacityStep) *
       this.capacityStep;
 
-    /* Frees the GPU buffers of the replaced attributes. The renderer uploads the new ones. */
-    this.instancedGeometry.dispose();
-
-    for (const name in this.propertyBuffers) {
-      const { itemSize, array, usage } = this.propertyBuffers[name];
-      const newArray = new Float32Array(newCapacity * itemSize);
-      newArray.set(array);
-
-      const newAttribute = new InstancedBufferAttribute(newArray, itemSize);
-      newAttribute.setUsage(usage);
-      this.instancedGeometry.setAttribute(`a_${name}`, newAttribute);
-      this.propertyBuffers[name] = newAttribute;
+    const names = Object.keys(this.propertyBuffers);
+    growInstancedAttributes(
+      this.instancedGeometry,
+      names.map((name) => `a_${name}`),
+      newCapacity,
+    );
+    for (const name of names) {
+      this.propertyBuffers[name] = this.instancedGeometry.getAttribute(
+        `a_${name}`,
+      ) as InstancedBufferAttribute;
     }
-
     this.capacity = newCapacity;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- three.js caps drawn instances by the private _maxInstanceCount
-    (this.instancedGeometry as any)._maxInstanceCount = newCapacity;
   }
 
   private readonly onBeforeRenderInternal = (renderer: WebGLRenderer): void => {

@@ -3,6 +3,22 @@
 Every notable change to laymur. Versions follow semver; while the major is 0, a minor release may
 break the API, and patch releases before 0.12.0 sometimes did too. Breaking changes are marked.
 
+## 0.34.3 - 2026-12-16
+
+### Changed
+
+- Hidden elements take no draw call, unless they are batched with a visible one. Before, every
+  hidden image, text and other `UIElement` was submitted to the GPU. The textures of elements
+  hidden from the start are now uploaded when the elements are first shown, not on the first frame
+  of the layer.
+- A `UITextureLayer` no longer draws again when a texture used only by hidden elements is
+  uploaded again, as a playing video is, unless they are batched with a visible one.
+
+### Fixed
+
+- A batch that grows frees the GPU buffers it outgrew at once. Before, they stayed allocated until
+  the browser collected them.
+
 ## 0.34.2 - 2026-12-12
 
 ### Added
