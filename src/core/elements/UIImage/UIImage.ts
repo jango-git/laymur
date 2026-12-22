@@ -53,6 +53,7 @@ export class UIImage extends UIElement implements UIContentAspectElement {
     this.texture = textureView;
     this.textureTransform = textureTransform;
     this.colorInternal = color;
+    this.applyColorAlpha(color.a);
 
     this.texture.signalDimensionsChanged.on(this.onTextureDimensionsChanged);
   }
@@ -91,6 +92,7 @@ export class UIImage extends UIElement implements UIContentAspectElement {
       properties ??= {};
       properties["color"] = this.colorInternal;
       this.appliedColorVersion = this.colorInternal.version;
+      this.applyColorAlpha(this.colorInternal.a);
     }
 
     if (this.texture.textureVersion !== this.appliedTextureVersion) {

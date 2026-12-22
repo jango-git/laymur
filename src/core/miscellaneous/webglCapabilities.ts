@@ -1,5 +1,6 @@
 /** WebGL capabilities the library adapts to */
 interface WebGLCapabilities {
+  webgl2: boolean;
   /** OffscreenCanvas works as a texture source */
   offscreenCanvas: boolean;
   /** sRGB textures are supported */
@@ -60,9 +61,12 @@ function probeOffscreenCanvas(gl: ProbeContext): boolean {
   }
 }
 
+function isWebGL2Context(gl: ProbeContext): gl is WebGL2RenderingContext {
+  return typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext;
+}
+
 function probeSRGB(gl: ProbeContext): boolean {
-  const isWebGL2 =
-    typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext;
+  const isWebGL2 = isWebGL2Context(gl);
   const extension = isWebGL2 ? null : gl.getExtension("EXT_sRGB");
   if (!isWebGL2 && !extension) {
     return false;
@@ -111,11 +115,12 @@ function probeCapabilities(): WebGLCapabilities {
 
   const gl = canvasElement.getContext("webgl2") ?? canvasElement.getContext("webgl");
   if (!gl) {
-    return { offscreenCanvas: false, srgb: false };
+    return { webgl2: false, offscreenCanvas: false, srgb: false };
   }
 
   try {
     return {
+      webgl2: isWebGL2Context(gl),
       offscreenCanvas: probeOffscreenCanvas(gl),
       srgb: probeSRGB(gl),
     };
@@ -130,6 +135,8 @@ function getCapabilities(): WebGLCapabilities {
   CAPABILITIES_INTERNAL ??= probeCapabilities();
   return CAPABILITIES_INTERNAL;
 }
+
+export const checkWebGL2Support = (): boolean => getCapabilities().webgl2;
 
 export const checkOffscreenCanvasSupport = (): boolean => getCapabilities().offscreenCanvas;
 

@@ -134,12 +134,12 @@ function prepareSilhouette(
   const { width, height } = target.canvas;
   let silhouetteContext = silhouetteContexts.get(frequentRedraw);
   if (silhouetteContext === undefined) {
-    const context = getCanvas2DContext(createCanvas(width, height), frequentRedraw);
-    if (!context) {
-      throw new Error("UIText.renderTextLines: failed to create canvas context for shadows");
-    }
-    silhouetteContext = context;
-    silhouetteContexts.set(frequentRedraw, context);
+    silhouetteContext = getCanvas2DContext(
+      createCanvas(width, height),
+      frequentRedraw,
+      "UIText.renderTextLines",
+    );
+    silhouetteContexts.set(frequentRedraw, silhouetteContext);
   } else if (
     silhouetteContext.canvas.width !== width ||
     silhouetteContext.canvas.height !== height

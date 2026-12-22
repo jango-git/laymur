@@ -20,6 +20,7 @@ import {
   TEXT_DEFAULT_RESIZE_MODE,
   UITextResizeMode,
 } from "./UIText.Internal.js";
+import { getMeasuringContext } from "./UIText.Measuring.js";
 import type { UITextLayout } from "./UIText.Paragraph.js";
 import { UITextParagraph } from "./UIText.Paragraph.js";
 import { renderTextLines } from "./UIText.Rendering.js";
@@ -432,7 +433,7 @@ export class UIText extends UICanvasElement implements UIContentAspectElement {
 
   private buildParagraph(spans: UITextSpan[]): UITextParagraph {
     return new UITextParagraph(
-      this.surface.context,
+      getMeasuringContext(),
       spans,
       this.commonStyle,
       this.directionInternal,

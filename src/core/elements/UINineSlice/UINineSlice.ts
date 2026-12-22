@@ -81,6 +81,7 @@ export class UINineSlice extends UIElement {
     this.texture = textureView;
     this.textureTransform = textureTransform;
     this.colorInternal = color;
+    this.applyColorAlpha(color.a);
     this.sliceBordersInternal = sliceBorders;
     this.sliceRegionsInternal = sliceRegions;
     this.regionModeInternal = regionMode;
@@ -171,6 +172,7 @@ export class UINineSlice extends UIElement {
       properties ??= {};
       properties["color"] = this.colorInternal;
       this.appliedColorVersion = this.colorInternal.version;
+      this.applyColorAlpha(this.colorInternal.a);
     }
 
     if (this.texture.textureVersion !== this.appliedTextureVersion) {

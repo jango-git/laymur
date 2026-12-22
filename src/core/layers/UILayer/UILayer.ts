@@ -83,6 +83,7 @@ export abstract class UILayer implements UIPlaneElement {
   private readonly signalModeChangedInternal = new Ferrsign2<UILayerMode, UILayer>();
   private readonly signalUpdatingInternal = new Ferrsign2<number, UILayer>();
   private readonly signalSynchronizingInternal = new Ferrsign1<UILayer>();
+  private readonly signalSynchronizedInternal = new Ferrsign1<UILayer>();
   private readonly signalPreparingInternal = new Ferrsign2<WebGLRenderer, UILayer>();
   private readonly signalCompilingInternal = new Ferrsign2<UILayerCompilation, UILayer>();
   private readonly signalResizedInternal = new Ferrsign3<number, number, UILayer>();
@@ -260,6 +261,16 @@ export abstract class UILayer implements UIPlaneElement {
    */
   public get signalSynchronizing(): FerrsignView1<UILayer> {
     return this.signalSynchronizingInternal;
+  }
+
+  /**
+   * Signal fired after `signalSynchronizing`, before the planes are applied to the scene. What
+   * needs the state of all elements at once, such as finding them room in a shared texture, goes
+   * here.
+   * @internal
+   */
+  public get signalSynchronized(): FerrsignView1<UILayer> {
+    return this.signalSynchronizedInternal;
   }
 
   /**
@@ -719,6 +730,7 @@ export abstract class UILayer implements UIPlaneElement {
     if (this.destroyedInternal) {
       return;
     }
+    this.signalSynchronizedInternal.emit(this);
     this.sceneWrapperInternal.flush();
   }
 

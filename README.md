@@ -668,6 +668,9 @@ element.transparencyMode = UITransparencyMode.HASH;
 - Hue, saturation and lightness apply to the linear color, so a hue shift does not match the one a
   color picker shows for the sRGB value.
 - `blendMode` affects only `UITransparencyMode.BLEND`, the default.
+- A built-in element with `color.a` at 0 takes no draw call. Its `mode` stays as it is, so it still
+  takes input. A subclass of `UIElement` gets the same by calling `applyColorAlpha` when its color
+  changes.
 
 ## Text and graphics
 
@@ -733,6 +736,31 @@ panel.drawRoundedRect(0, 0, 300, 200, 24, {
   and browsers without `willReadFrequently`, Safari before 18.0 among them, ignore it.
 - Text enlarged by a micro-transform is not redrawn and blurs. Enlarge it with constraints to
   keep it sharp.
+
+### Shared textures
+
+Each `UIText` and `UIGraphics` has a texture of its own by default, so each takes a draw call.
+Elements given one `UICanvasAtlas` share a texture and batch together:
+
+```typescript
+import { UICanvasAtlas, UIGraphics, UIText } from "laymur";
+
+const atlas = new UICanvasAtlas();
+
+new UIText(layer, "AMMO", { zIndex: 1, atlas });
+new UIText(layer, "HEALTH", { zIndex: 1, atlas });
+new UIGraphics(layer, { width: 40, height: 40, zIndex: 1, atlas });
+```
+
+- Only neighbors in the draw order batch. An image or another element drawn between two texts
+  splits them, so give the elements of one atlas a `zIndex` of their own where the look allows it.
+- Elements with `frequentRedraw` share a texture apart from the rest, and do not batch with them.
+- One atlas serves any number of layers drawn with one renderer. Layers never batch with each
+  other, but they share the memory.
+- Content larger than about a megapixel on the screen gets a texture of its own.
+- The textures are freed with the elements, so an atlas is not destroyed by hand.
+- The atlas is set only in the constructor. On WebGL1 it has no effect, and a `WebGL1Renderer` in a
+  browser with WebGL2 throws.
 
 ### Text of a fixed size
 

@@ -32,19 +32,26 @@ export function createCanvas(width: number, height: number): UICanvas {
  * @param frequentRedraw Whether to keep the canvas in main memory, so its pixels are read without
  * waiting for the GPU. Only the first call for a canvas counts. Browsers without
  * `willReadFrequently` ignore it.
+ * @param subject Name of the caller, used in errors
+ * @throws If the browser gives no 2D context
  */
 export function getCanvas2DContext(
   canvas: UICanvas,
   frequentRedraw: boolean,
-): UICanvasRenderingContext2D | null {
+  subject: string,
+): UICanvasRenderingContext2D {
   const settings: CanvasRenderingContext2DSettings = { willReadFrequently: frequentRedraw };
   /*
    * Each branch calls getContext on a concrete type. On the union, TypeScript picks the overload
    * by the order it checks types in and may return the generic RenderingContext.
    */
-  return isOffscreenCanvas(canvas)
+  const context = isOffscreenCanvas(canvas)
     ? canvas.getContext("2d", settings)
     : canvas.getContext("2d", settings);
+  if (!context) {
+    throw new Error(`${subject}: failed to create canvas context`);
+  }
+  return context;
 }
 
 function isOffscreenCanvas(canvas: UICanvas): canvas is OffscreenCanvas {

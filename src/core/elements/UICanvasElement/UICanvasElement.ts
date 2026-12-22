@@ -1,12 +1,14 @@
 import type { UILayer } from "../../layers/UILayer/UILayer.js";
 import type { UICanvasRenderingContext2D } from "../../miscellaneous/canvas.js";
-import {
-  calculateRasterScale,
-  UICanvasSurface,
-} from "../../miscellaneous/canvas-surface/UICanvasSurface.js";
+import type { UICanvasAtlas } from "../../miscellaneous/canvas-atlas/UICanvasAtlas.js";
+import { calculateRasterScale } from "../../miscellaneous/canvas-surface/rasterSize.js";
+import type {
+  UICanvasContent,
+  UICanvasPlace,
+} from "../../miscellaneous/canvas-surface/UICanvasPlace.js";
+import { UICanvasSurface } from "../../miscellaneous/canvas-surface/UICanvasSurface.js";
 import type { UIColorConfig } from "../../miscellaneous/color/UIColor.Internal.js";
 import { UIColor } from "../../miscellaneous/color/UIColor.js";
-import { UIAffineMatrix3 } from "../../miscellaneous/UIAffineMatrix3.js";
 import source from "../../shaders/UIImage.js";
 import { UIElement } from "../UIElement/UIElement.js";
 import type { UICanvasElementOptions } from "./UICanvasElement.Internal.js";
@@ -19,6 +21,9 @@ import { CANVAS_ELEMENT_DEFAULT_FREQUENT_REDRAW } from "./UICanvasElement.Intern
  * or when the needed raster scale crosses a step. Micro transforms and the tint do not redraw it.
  */
 export abstract class UICanvasElement extends UIElement {
+  /** Textures the element shares with others, null if it has a texture of its own */
+  public readonly atlas: UICanvasAtlas | null;
+
   /**
    * Whether the canvas is kept in main memory and drawn by the CPU. Uploading such a canvas does
    * not wait for the GPU, which on phones takes longer than drawing a small text. The browser
@@ -26,9 +31,9 @@ export abstract class UICanvasElement extends UIElement {
    */
   public readonly frequentRedraw: boolean;
 
-  /** Canvas the content is drawn on, also usable for measuring between drawings */
-  protected readonly surface: UICanvasSurface;
-
+  /** Where the drawn content is kept */
+  private readonly place: UICanvasPlace;
+  private readonly canvasContent: UICanvasContent;
   private readonly colorInternal: UIColor;
   private appliedColorVersion = 0;
   /** Raster scale the canvas holds, NaN before the first drawing */
@@ -41,26 +46,45 @@ export abstract class UICanvasElement extends UIElement {
   /** Height of the content in content units */
   protected abstract readonly contentHeight: number;
 
-  /** @param subject Name of the subclass constructor, used in errors */
+  /**
+   * @param subject Name of the subclass constructor, used in errors
+   * @throws If the browser gives no 2D context
+   */
   constructor(layer: UILayer, subject: string, options?: Partial<UICanvasElementOptions>) {
     const frequentRedraw = options?.frequentRedraw ?? CANVAS_ELEMENT_DEFAULT_FREQUENT_REDRAW;
-    const surface = new UICanvasSurface(subject, frequentRedraw);
+    const atlas = options?.atlas ?? null;
+    const place =
+      atlas?.createPlace(layer, subject, frequentRedraw) ??
+      new UICanvasSurface(subject, frequentRedraw);
     const color = new UIColor(options?.color);
 
     super(
       layer,
       source,
       {
-        texture: surface.texture,
-        textureTransform: new UIAffineMatrix3(),
+        texture: place.texture,
+        textureTransform: place.textureTransform,
         color,
       },
       options,
     );
 
+    this.atlas = atlas;
     this.frequentRedraw = frequentRedraw;
-    this.surface = surface;
+    this.place = place;
+    this.canvasContent = {
+      draw: (context): void => {
+        this.drawContent(context);
+      },
+      onPlaceChanged: (): void => {
+        this.sceneWrapper.setProperties(this.planeHandler, {
+          texture: place.texture,
+          textureTransform: place.textureTransform,
+        });
+      },
+    };
     this.colorInternal = color;
+    this.applyColorAlpha(color.a);
   }
 
   /** Multiplicative tint. Alpha channel controls opacity. */
@@ -72,9 +96,9 @@ export abstract class UICanvasElement extends UIElement {
     this.colorInternal.set(value);
   }
 
-  /** Frees the canvas texture */
+  /** Frees the texture, or the part of a shared one */
   protected override destroyInternal(): void {
-    this.surface.dispose();
+    this.place.destroy();
     super.destroyInternal();
   }
 
@@ -94,17 +118,14 @@ export abstract class UICanvasElement extends UIElement {
       );
       if (contentChanged || rasterScale !== this.rasterScale) {
         this.rasterScale = rasterScale;
-        const textureReplaced = this.surface.begin(width, height, rasterScale);
-        this.drawContent(this.surface.context);
-        if (textureReplaced) {
-          this.sceneWrapper.setProperties(this.planeHandler, { texture: this.surface.texture });
-        }
+        this.place.redraw(this.canvasContent, width, height, rasterScale);
       }
     }
 
     if (this.colorInternal.version !== this.appliedColorVersion) {
       this.sceneWrapper.setProperties(this.planeHandler, { color: this.colorInternal });
       this.appliedColorVersion = this.colorInternal.version;
+      this.applyColorAlpha(this.colorInternal.a);
     }
 
     super.onSynchronize();

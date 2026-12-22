@@ -8,9 +8,9 @@ import { createLayer } from "../helpers/elements.js";
 function keepsInMemory(element: UIText | UIGraphics): boolean | undefined {
   const { canvas } = (
     element as unknown as {
-      surface: { canvas: { settings?: CanvasRenderingContext2DSettings } };
+      place: { canvas: { settings?: CanvasRenderingContext2DSettings } };
     }
-  ).surface;
+  ).place;
   return canvas.settings?.willReadFrequently;
 }
 

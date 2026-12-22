@@ -39,6 +39,8 @@ export abstract class UIElement extends UIDrawnElement {
   private saturationInternal: number;
   private lightnessInternal: number;
   private readonly hslValue = { h: 0, s: 0, l: 0 };
+  /** Whether the color of the element is fully transparent, see applyColorAlpha */
+  private transparent = false;
 
   /** Layout and draw-order versions the plane was last placed by */
   private placedSolverVersion = -1;
@@ -122,6 +124,10 @@ export abstract class UIElement extends UIDrawnElement {
     );
   }
 
+  private get planeVisible(): boolean {
+    return isUIModeVisible(this.modeInternal) && !this.transparent;
+  }
+
   public set transparencyMode(value: UITransparencyMode) {
     if (this.transparencyModeInternal !== value) {
       this.transparencyModeInternal = value;
@@ -159,11 +165,9 @@ export abstract class UIElement extends UIDrawnElement {
 
   public override set mode(value: UIMode) {
     if (this.modeInternal !== value) {
-      const visibilityChanged = isUIModeVisible(this.modeInternal) !== isUIModeVisible(value);
+      const planeVisible = this.planeVisible;
       super.mode = value;
-      if (visibilityChanged) {
-        this.sceneWrapper.setVisibility(this.planeHandler, isUIModeVisible(value));
-      }
+      this.applyPlaneVisibility(planeVisible);
     }
   }
 
@@ -197,6 +201,18 @@ export abstract class UIElement extends UIDrawnElement {
     }
     this.measuredSolverVersion = version;
     return true;
+  }
+
+  /**
+   * Hides the plane while the color of the element is fully transparent, so it is not drawn. The
+   * mode and the input of the element stay as they are. Subclasses whose shader multiplies its
+   * output by a color call it when the color changes.
+   * @param alpha Alpha of the color
+   */
+  protected applyColorAlpha(alpha: number): void {
+    const planeVisible = this.planeVisible;
+    this.transparent = alpha <= 0;
+    this.applyPlaneVisibility(planeVisible);
   }
 
   /** Records the layout, draw order and micro transform the plane is placed by */
@@ -243,7 +259,7 @@ export abstract class UIElement extends UIDrawnElement {
       source,
       properties,
       transform,
-      isUIModeVisible(this.modeInternal),
+      this.planeVisible,
       this.transparencyModeInternal,
       blendModeToFactor(this.blendModeInternal),
       packHSL(this.hslValue, this.hueInternal, this.saturationInternal, this.lightnessInternal),
@@ -254,6 +270,14 @@ export abstract class UIElement extends UIDrawnElement {
   private writePlane(): void {
     this.applyMask();
     this.setPlaneTransform();
+  }
+
+  /** @param previous Visibility the plane has now */
+  private applyPlaneVisibility(previous: boolean): void {
+    const visible = this.planeVisible;
+    if (visible !== previous) {
+      this.sceneWrapper.setVisibility(this.planeHandler, visible);
+    }
   }
 
   private applyHSL(): void {

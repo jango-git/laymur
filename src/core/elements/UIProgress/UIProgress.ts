@@ -74,6 +74,7 @@ export class UIProgress extends UIElement {
     this.textureTransform = textureTransform;
     this.textureResolution = textureResolution;
     this.colorInternal = color;
+    this.applyColorAlpha(color.a);
     this.progressInternal = progress;
     this.maskFunctionInternal = maskFunction;
 
@@ -127,6 +128,7 @@ export class UIProgress extends UIElement {
       properties ??= {};
       properties["color"] = this.colorInternal;
       this.appliedColorVersion = this.colorInternal.version;
+      this.applyColorAlpha(this.colorInternal.a);
     }
 
     if (this.texture.textureVersion !== this.appliedTextureVersion) {
@@ -257,6 +259,7 @@ export class UIProgress extends UIElement {
     );
 
     this.appliedColorVersion = this.colorInternal.version;
+    this.applyColorAlpha(this.colorInternal.a);
     this.appliedTextureVersion = this.texture.textureVersion;
     this.appliedUVTransformVersion = this.texture.uvTransformVersion;
     this.appliedTrimVersion = this.texture.trimVersion;

@@ -13,7 +13,7 @@ import { CHARACTER_WIDTH } from "../setup.js";
 
 /** Draws the text on the next update and gives the scales and the places its pieces are drawn at */
 function recordDrawing(layer: ReturnType<typeof createLayer>, text: UIText) {
-  const { context } = (text as unknown as { surface: { context: object } }).surface;
+  const { context } = (text as unknown as { place: { context: object } }).place;
   const scales: number[] = [];
   const pieces: [string, number, number][] = [];
   Object.assign(context, {

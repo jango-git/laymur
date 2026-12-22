@@ -20,6 +20,8 @@ function readFontSize(font: string): number {
 class Context2DStub {
   public font = "10px sans-serif";
 
+  constructor(public readonly canvas: CanvasStub) {}
+
   public measureText(text: string): TextMetrics {
     const size = readFontSize(this.font);
     const width = [...text].length * size * CHARACTER_WIDTH;
@@ -35,8 +37,8 @@ class Context2DStub {
   }
 }
 
-function createContext2D(): Context2DStub {
-  return new Proxy(new Context2DStub(), {
+function createContext2D(canvas: CanvasStub): Context2DStub {
+  return new Proxy(new Context2DStub(canvas), {
     get: (target, key, receiver): unknown =>
       key in target ? Reflect.get(target, key, receiver) : (): undefined => undefined,
   });
@@ -57,7 +59,7 @@ class CanvasStub {
       return null;
     }
     if (this.context === null) {
-      this.context = createContext2D();
+      this.context = createContext2D(this);
       this.settings = settings;
     }
     return this.context;

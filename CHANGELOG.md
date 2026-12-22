@@ -3,6 +3,20 @@
 Every notable change to laymur. Versions follow semver; while the major is 0, a minor release may
 break the API, and patch releases before 0.12.0 sometimes did too. Breaking changes are marked.
 
+## 0.34.6 - 2026-12-22
+
+### Added
+
+- `UICanvasAtlas` and the `atlas` option of `UIText` and `UIGraphics`. Elements given the same atlas
+  share a texture, so neighbors in the draw order take one draw call instead of one each. Without
+  the option nothing changes. It needs WebGL2.
+- `UIElement.applyColorAlpha` for custom elements that are to take no draw call while their color is
+  fully transparent.
+
+### Changed
+
+- Built-in elements with `color.a` at 0 take no draw call. Their mode and input stay as they were.
+
 ## 0.34.5 - 2026-12-22
 
 ### Added

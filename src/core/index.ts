@@ -106,6 +106,7 @@ export { UIAreaPolygon } from "./miscellaneous/area/UIAreaPolygon.js";
 export { UIAreaRectangle } from "./miscellaneous/area/UIAreaRectangle.js";
 export { UIAreaRoundedRectangle } from "./miscellaneous/area/UIAreaRoundedRectangle.js";
 export type { UICanvas, UICanvasRenderingContext2D } from "./miscellaneous/canvas.js";
+export { UICanvasAtlas } from "./miscellaneous/canvas-atlas/UICanvasAtlas.js";
 export type { UIColorConfig, UIColorName } from "./miscellaneous/color/UIColor.Internal.js";
 export { UIColor } from "./miscellaneous/color/UIColor.js";
 export { computeTransformMatrix } from "./miscellaneous/computeTransform.js";

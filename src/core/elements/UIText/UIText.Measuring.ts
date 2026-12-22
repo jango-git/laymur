@@ -1,4 +1,5 @@
 import type { UICanvasRenderingContext2D } from "../../miscellaneous/canvas.js";
+import { createCanvas, getCanvas2DContext } from "../../miscellaneous/canvas.js";
 import type { UITextSpan } from "../../miscellaneous/text-span/UITextSpan.js";
 import type { UIResolvedTextStyle } from "../../miscellaneous/text-style/UITextStyle.Internal.js";
 import { UITextStyle } from "../../miscellaneous/text-style/UITextStyle.js";
@@ -7,6 +8,17 @@ import { applyFontStyle } from "./UIText.Font.js";
 import type { UITextChunk, UITextLine, UITextSize } from "./UIText.Interfaces.js";
 import { UITextLineBox } from "./UIText.Internal.js";
 import { layoutPieces } from "./UIText.Pieces.js";
+
+let measuringContext: UICanvasRenderingContext2D | undefined;
+
+/**
+ * Gives the context every text is measured on. Nothing is drawn on it.
+ * @throws If the browser gives no 2D context
+ */
+export function getMeasuringContext(): UICanvasRenderingContext2D {
+  measuringContext ??= getCanvas2DContext(createCanvas(1, 1), true, "UIText.getMeasuringContext");
+  return measuringContext;
+}
 
 /**
  * Splits text into words, single whitespace characters and newlines. No-break spaces stay inside

@@ -105,6 +105,7 @@ export class UIScene extends UIElement {
     );
 
     this.colorInternal = color;
+    this.applyColorAlpha(color.a);
     this.clearColorInternal = new UIColor(options.clearColor ?? SCENE_DEFAULT_CLEAR_COLOR);
 
     this.renderTarget = renderTarget;
@@ -265,6 +266,7 @@ export class UIScene extends UIElement {
     if (this.colorInternal.version !== this.appliedColorVersion) {
       this.sceneWrapper.setProperties(this.planeHandler, { color: this.colorInternal });
       this.appliedColorVersion = this.colorInternal.version;
+      this.applyColorAlpha(this.colorInternal.a);
     }
     super.onSynchronize();
   }

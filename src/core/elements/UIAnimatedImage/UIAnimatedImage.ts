@@ -86,6 +86,7 @@ export class UIAnimatedImage extends UIElement {
     );
 
     this.colorInternal = color;
+    this.applyColorAlpha(color.a);
     this.sequenceInternal = uiTextures;
     this.textureTransform = textureTransform;
     this.frameRateInternal = options.frameRate ?? ANIMATED_IMAGE_DEFAULT_FRAME_RATE;
@@ -280,6 +281,7 @@ export class UIAnimatedImage extends UIElement {
       properties ??= {};
       properties["color"] = this.colorInternal;
       this.appliedColorVersion = this.colorInternal.version;
+      this.applyColorAlpha(this.colorInternal.a);
     }
 
     const frame = this.sequenceInternal[this.sequenceFrameIndex];
