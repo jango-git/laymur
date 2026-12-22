@@ -3,6 +3,20 @@
 Every notable change to laymur. Versions follow semver; while the major is 0, a minor release may
 break the API, and patch releases before 0.12.0 sometimes did too. Breaking changes are marked.
 
+## 0.34.7 - 2026-12-22
+
+### Fixed
+
+- `UINineSlice` with a sprite trimmed in the atlas drew its corners larger than `sliceRegions`, and
+  shifted them when their size differed from the one in the texture. If you changed `sliceBorders`,
+  `sliceRegions` or the size of the element to make up for it, set the intended values back.
+  Sprites without trim look as before.
+- `UINineSlice` smaller than its opposite `sliceRegions` together drew overlapping borders. Now all
+  four borders shrink by one factor until they fit.
+- `UINineSlice` with a side of `sliceRegions` at 0 could draw nothing, depending on the GPU.
+- Borders of `UINineSlice` did not follow a change of the element size that rounds to the same
+  whole number, visible in layers with small units.
+
 ## 0.34.6 - 2026-12-22
 
 ### Added

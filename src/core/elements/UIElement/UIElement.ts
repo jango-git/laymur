@@ -192,7 +192,7 @@ export abstract class UIElement extends UIDrawnElement {
 
   /**
    * Whether the layout changed since the last call. Content that depends on the element size,
-   * such as text or nine-slice regions, reads the size only then, since a read runs the solver.
+   * such as text, reads the size only then, since a read runs the solver.
    */
   protected consumeLayoutChange(): boolean {
     const version = this.solverWrapper.version;

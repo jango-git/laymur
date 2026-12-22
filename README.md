@@ -572,6 +572,9 @@ const panel = new UINineSlice(layer, panelTexture, {
   size of the borders on the element, in layer units, or from 0 to 1 of the element with
   `regionMode: UINineSliceRegionMode.NORMALIZED`.
 - Both take one value for all sides or a value per side.
+- On an element smaller than its borders all four shrink by one factor until they fit, so the corners
+  keep their proportions.
+- Both count from the edges of the untrimmed sprite, so trimming in the atlas does not change them.
 
 ### Progress bars
 

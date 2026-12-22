@@ -12,11 +12,11 @@ import type { UITextureConfig } from "../../miscellaneous/texture/UITextureView.
 import { UITextureView } from "../../miscellaneous/texture/UITextureView.js";
 import source from "../../shaders/UINineSlice.js";
 import { UIElement } from "../UIElement/UIElement.js";
-import type { UINineSliceOptions } from "./UINineSlice.Internal.js";
+import { computeNineSliceGeometry } from "./UINineSlice.Geometry.js";
+import type { UINineSliceOptions, UINineSliceRegionMode } from "./UINineSlice.Internal.js";
 import {
   NINE_SLICE_DEFAULT_BORDER,
   NINE_SLICE_DEFAULT_REGION_MODE,
-  UINineSliceRegionMode,
 } from "./UINineSlice.Internal.js";
 
 /** Scalable textured image preserving border regions */
@@ -36,13 +36,9 @@ export class UINineSlice extends UIElement {
   private appliedTrimVersion = 0;
   private appliedSliceBordersVersion = 0;
   private appliedSliceRegionsVersion = 0;
-  private readonly sliceBordersVector = new Vector4();
-  private readonly sliceRegionsVector = new Vector4();
-
-  private lastElementWidth: number;
-  private lastElementHeight: number;
-
-  private textureDimensionsDirty = true;
+  /** Slice sizes the plane was last given */
+  private readonly sliceBordersVector: Vector4;
+  private readonly sliceRegionsVector: Vector4;
 
   /** Width and height default to the size of the texture */
   constructor(layer: UILayer, texture: UITextureConfig, options: Partial<UINineSliceOptions> = {}) {
@@ -88,11 +84,6 @@ export class UINineSlice extends UIElement {
 
     this.sliceBordersVector = sliceBordersVector;
     this.sliceRegionsVector = sliceRegionsVector;
-
-    this.lastElementWidth = this.width;
-    this.lastElementHeight = this.height;
-
-    this.texture.signalDimensionsChanged.on(this.onTextureDimensionsChanged);
   }
 
   /** Multiplicative tint. Alpha channel controls opacity. */
@@ -115,6 +106,18 @@ export class UINineSlice extends UIElement {
     return this.sliceRegionsInternal;
   }
 
+  /** Whether anything the slices or the place of the plane depend on changed */
+  private get geometryChanged(): boolean {
+    return (
+      this.placementChanged ||
+      this.regionModeDirty ||
+      this.sliceBordersInternal.version !== this.appliedSliceBordersVersion ||
+      this.sliceRegionsInternal.version !== this.appliedSliceRegionsVersion ||
+      this.texture.trimVersion !== this.appliedTrimVersion ||
+      this.texture.uvTransformVersion !== this.appliedUVTransformVersion
+    );
+  }
+
   public set color(value: UIColorConfig) {
     this.colorInternal.set(value);
   }
@@ -134,38 +137,11 @@ export class UINineSlice extends UIElement {
     this.sliceRegionsInternal.set(value);
   }
 
-  protected override destroyInternal(): void {
-    this.texture.signalDimensionsChanged.off(this.onTextureDimensionsChanged);
-    super.destroyInternal();
-  }
-
   protected override setPlaneTransform(): void {
     let properties: Record<string, UIProperty> | undefined;
 
-    const sliceBordersDirty =
-      this.textureDimensionsDirty ||
-      this.sliceBordersInternal.version !== this.appliedSliceBordersVersion ||
-      this.texture.trimVersion !== this.appliedTrimVersion;
-
-    if (sliceBordersDirty) {
-      properties ??= {};
-      properties["sliceBorders"] = this.calculateSliceBordersForShader(this.sliceBordersVector);
-      this.appliedSliceBordersVersion = this.sliceBordersInternal.version;
-      this.textureDimensionsDirty = false;
-    }
-
-    const sliceRegionsDirty =
-      this.sliceRegionsInternal.version !== this.appliedSliceRegionsVersion ||
-      this.regionModeDirty ||
-      (this.regionModeInternal === UINineSliceRegionMode.WORLD &&
-        this.consumeElementDimensionsChange());
-
-    if (sliceRegionsDirty) {
-      properties ??= {};
-      properties["sliceRegions"] = this.calculateSliceRegionsForShader(this.sliceRegionsVector);
-      this.appliedSliceRegionsVersion = this.sliceRegionsInternal.version;
-      this.regionModeDirty = false;
-      this.setElementDimensionsDirtyFalse();
+    if (this.geometryChanged) {
+      properties = this.applyGeometry();
     }
 
     if (this.colorInternal.version !== this.appliedColorVersion) {
@@ -190,105 +166,63 @@ export class UINineSlice extends UIElement {
     if (properties) {
       this.sceneWrapper.setProperties(this.planeHandler, properties);
     }
-
-    const transformChanged =
-      this.texture.trimVersion !== this.appliedTrimVersion || this.placementChanged;
-
-    if (transformChanged) {
-      const micro = this.micro;
-      const textureTrim = this.texture.trim;
-
-      this.sceneWrapper.setTransform(
-        this.planeHandler,
-        computeTrimmedTransformMatrix(
-          this.x,
-          this.y,
-          this.width,
-          this.height,
-          this.renderDepth,
-          micro.x,
-          micro.y,
-          micro.anchorX,
-          micro.anchorY,
-          micro.scaleX,
-          micro.scaleY,
-          micro.rotation,
-          micro.anchorMode,
-          textureTrim.left,
-          textureTrim.right,
-          textureTrim.top,
-          textureTrim.bottom,
-        ),
-      );
-      this.appliedTrimVersion = this.texture.trimVersion;
-      this.recordPlacement();
-    }
   }
 
-  private calculateSliceBordersForShader(result: Vector4): Vector4 {
-    const sourceWidth = this.texture.width;
-    const sourceHeight = this.texture.height;
-    const trim = this.texture.trim;
-
-    const trimmedWidth = sourceWidth - trim.left - trim.right;
-    const trimmedHeight = sourceHeight - trim.top - trim.bottom;
-
-    const trimNLeft = trim.left / sourceWidth;
-    const trimNRight = trim.right / sourceWidth;
-    const trimNTop = trim.top / sourceHeight;
-    const trimNBottom = trim.bottom / sourceHeight;
-
-    const trimmedWidthNorm = trimmedWidth / sourceWidth;
-    const trimmedHeightNorm = trimmedHeight / sourceHeight;
-
-    const srcLeft = this.sliceBordersInternal.left;
-    const srcRight = this.sliceBordersInternal.right;
-    const srcTop = this.sliceBordersInternal.top;
-    const srcBottom = this.sliceBordersInternal.bottom;
-
-    const left = Math.max(0, srcLeft - trimNLeft) / trimmedWidthNorm;
-    const right = Math.max(0, srcRight - trimNRight) / trimmedWidthNorm;
-    const top = Math.max(0, srcTop - trimNTop) / trimmedHeightNorm;
-    const bottom = Math.max(0, srcBottom - trimNBottom) / trimmedHeightNorm;
-
-    return result.set(Math.min(1, left), Math.min(1, right), Math.min(1, top), Math.min(1, bottom));
-  }
-
-  private calculateSliceRegionsForShader(result: Vector4): Vector4 {
-    if (this.regionModeInternal === UINineSliceRegionMode.NORMALIZED) {
-      return result.set(
-        this.sliceRegionsInternal.left,
-        this.sliceRegionsInternal.right,
-        this.sliceRegionsInternal.top,
-        this.sliceRegionsInternal.bottom,
-      );
-    }
-
+  /**
+   * Places the plane and computes its slices from one geometry
+   * @returns Slice properties that changed, undefined when none did
+   */
+  private applyGeometry(): Record<string, UIProperty> | undefined {
     const width = this.width;
     const height = this.height;
-
-    return result.set(
-      this.sliceRegionsInternal.left / width,
-      this.sliceRegionsInternal.right / width,
-      this.sliceRegionsInternal.top / height,
-      this.sliceRegionsInternal.bottom / height,
+    const micro = this.micro;
+    const { trim, borders, regions } = computeNineSliceGeometry(
+      this.texture,
+      this.sliceBordersInternal,
+      this.sliceRegionsInternal,
+      this.regionModeInternal,
+      width,
+      height,
     );
-  }
 
-  private consumeElementDimensionsChange(): boolean {
-    return (
-      this.consumeLayoutChange() &&
-      (this.lastElementWidth !== Math.round(this.width) ||
-        this.lastElementHeight !== Math.round(this.height))
+    this.sceneWrapper.setTransform(
+      this.planeHandler,
+      computeTrimmedTransformMatrix(
+        this.x,
+        this.y,
+        width,
+        height,
+        this.renderDepth,
+        micro.x,
+        micro.y,
+        micro.anchorX,
+        micro.anchorY,
+        micro.scaleX,
+        micro.scaleY,
+        micro.rotation,
+        micro.anchorMode,
+        trim.left,
+        trim.right,
+        trim.top,
+        trim.bottom,
+      ),
     );
-  }
 
-  private setElementDimensionsDirtyFalse(): void {
-    this.lastElementWidth = Math.round(this.width);
-    this.lastElementHeight = Math.round(this.height);
-  }
+    let properties: Record<string, UIProperty> | undefined;
+    if (!this.sliceBordersVector.equals(borders)) {
+      properties ??= {};
+      properties["sliceBorders"] = this.sliceBordersVector.copy(borders);
+    }
+    if (!this.sliceRegionsVector.equals(regions)) {
+      properties ??= {};
+      properties["sliceRegions"] = this.sliceRegionsVector.copy(regions);
+    }
 
-  private readonly onTextureDimensionsChanged = (): void => {
-    this.textureDimensionsDirty = true;
-  };
+    this.appliedSliceBordersVersion = this.sliceBordersInternal.version;
+    this.appliedSliceRegionsVersion = this.sliceRegionsInternal.version;
+    this.appliedTrimVersion = this.texture.trimVersion;
+    this.regionModeDirty = false;
+    this.recordPlacement();
+    return properties;
+  }
 }
