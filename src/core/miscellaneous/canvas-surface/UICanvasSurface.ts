@@ -38,11 +38,12 @@ export class UICanvasSurface {
 
   /**
    * @param subject Name of the owner, used in errors
+   * @param frequentRedraw Whether the canvas is kept in main memory, see `getCanvas2DContext`
    * @throws If the browser gives no 2D context
    */
-  constructor(subject: string) {
+  constructor(subject: string, frequentRedraw: boolean) {
     this.canvas = createCanvas(RASTER_MIN_SIDE, RASTER_MIN_SIDE);
-    const context = getCanvas2DContext(this.canvas);
+    const context = getCanvas2DContext(this.canvas, frequentRedraw);
     if (!context) {
       throw new Error(`${subject}: failed to create canvas context`);
     }

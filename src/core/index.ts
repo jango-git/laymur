@@ -40,6 +40,7 @@ export { UIAnchor } from "./elements/UIAnchor/UIAnchor.js";
 export type { UIAnimatedImageOptions } from "./elements/UIAnimatedImage/UIAnimatedImage.Internal.js";
 export { UIAnimatedImageLoopMode } from "./elements/UIAnimatedImage/UIAnimatedImage.Internal.js";
 export { UIAnimatedImage } from "./elements/UIAnimatedImage/UIAnimatedImage.js";
+export type { UICanvasElementOptions } from "./elements/UICanvasElement/UICanvasElement.Internal.js";
 export type { UIDrawnElementOptions } from "./elements/UIDrawnElement/UIDrawnElement.Internal.js";
 export { UIDrawnElement } from "./elements/UIDrawnElement/UIDrawnElement.js";
 export type { UIDummyOptions, UIInputEventData } from "./elements/UIDummy/UIDummy.Internal.js";

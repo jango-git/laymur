@@ -8,8 +8,9 @@ import type { UIColorConfig } from "../../miscellaneous/color/UIColor.Internal.j
 import { UIColor } from "../../miscellaneous/color/UIColor.js";
 import { UIAffineMatrix3 } from "../../miscellaneous/UIAffineMatrix3.js";
 import source from "../../shaders/UIImage.js";
-import type { UIElementOptions } from "../UIElement/UIElement.Internal.js";
 import { UIElement } from "../UIElement/UIElement.js";
+import type { UICanvasElementOptions } from "./UICanvasElement.Internal.js";
+import { CANVAS_ELEMENT_DEFAULT_FREQUENT_REDRAW } from "./UICanvasElement.Internal.js";
 
 /**
  * Element showing content drawn on a canvas. The content is drawn in content units and
@@ -18,6 +19,13 @@ import { UIElement } from "../UIElement/UIElement.js";
  * or when the needed raster scale crosses a step. Micro transforms and the tint do not redraw it.
  */
 export abstract class UICanvasElement extends UIElement {
+  /**
+   * Whether the canvas is kept in main memory and drawn by the CPU. Uploading such a canvas does
+   * not wait for the GPU, which on phones takes longer than drawing a small text. The browser
+   * fixes this when the canvas is created, so it is set only by the constructor option.
+   */
+  public readonly frequentRedraw: boolean;
+
   /** Canvas the content is drawn on, also usable for measuring between drawings */
   protected readonly surface: UICanvasSurface;
 
@@ -34,12 +42,9 @@ export abstract class UICanvasElement extends UIElement {
   protected abstract readonly contentHeight: number;
 
   /** @param subject Name of the subclass constructor, used in errors */
-  constructor(
-    layer: UILayer,
-    subject: string,
-    options?: Partial<UIElementOptions> & { color?: UIColorConfig },
-  ) {
-    const surface = new UICanvasSurface(subject);
+  constructor(layer: UILayer, subject: string, options?: Partial<UICanvasElementOptions>) {
+    const frequentRedraw = options?.frequentRedraw ?? CANVAS_ELEMENT_DEFAULT_FREQUENT_REDRAW;
+    const surface = new UICanvasSurface(subject, frequentRedraw);
     const color = new UIColor(options?.color);
 
     super(
@@ -53,6 +58,7 @@ export abstract class UICanvasElement extends UIElement {
       options,
     );
 
+    this.frequentRedraw = frequentRedraw;
     this.surface = surface;
     this.colorInternal = color;
   }

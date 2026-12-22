@@ -726,6 +726,11 @@ panel.drawRoundedRect(0, 0, 300, 200, 24, {
   one font aligned by an edge share the baseline.
 - `UIGraphics` keeps its shapes until `clear()`. They are drawn in a box as large as the width and
   height the element is created with, y pointing down, and the box is stretched over the element.
+- Set `frequentRedraw: true` for content that changes every frame or nearly so, such as a running
+  timer. The CPU then draws the canvas, and uploading it does not hold up the frame. On an Android
+  phone two such small texts took about 12 ms of every frame without it. Leave it off for content
+  drawn once or rarely, since the GPU draws large texts faster. It is set only in the constructor,
+  and browsers without `willReadFrequently`, Safari before 18.0 among them, ignore it.
 - Text enlarged by a micro-transform is not redrawn and blurs. Enlarge it with constraints to
   keep it sharp.
 
@@ -749,6 +754,8 @@ const action = new UIText(layer, "BUY", {
 ammo.content = "7";
 ```
 
+- A number that changes every frame also needs `frequentRedraw: true`, see
+  [Text and graphics](#text-and-graphics).
 - Several samples reserve the largest width and the largest height among them. They are laid out
   in `commonStyle`.
 - The content is aligned in the reserve by `align` and centered vertically. Content that does not

@@ -1,4 +1,3 @@
-import type { UIColorConfig } from "../../miscellaneous/color/UIColor.Internal.js";
 import type {
   UILineCap,
   UILineJoin,
@@ -6,12 +5,9 @@ import type {
   UIPaintBox,
   UIPaintConfig,
 } from "../../miscellaneous/paint/UIPaint.Internal.js";
-import type { UIElementOptions } from "../UIElement/UIElement.Internal.js";
+import type { UICanvasElementOptions } from "../UICanvasElement/UICanvasElement.Internal.js";
 
-export interface UIGraphicsOptions extends UIElementOptions {
-  /** Multiplicative tint */
-  color: UIColorConfig;
-}
+export type UIGraphicsOptions = UICanvasElementOptions;
 
 /** Line along the outline of a shape, centered on it */
 export interface UIGraphicsStrokeConfig {

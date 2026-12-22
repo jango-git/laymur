@@ -3,6 +3,14 @@
 Every notable change to laymur. Versions follow semver; while the major is 0, a minor release may
 break the API, and patch releases before 0.12.0 sometimes did too. Breaking changes are marked.
 
+## 0.34.5 - 2026-12-22
+
+### Added
+
+- `frequentRedraw`, an option of `UIText` and `UIGraphics`, for content that changes every frame,
+  such as a running timer. The CPU draws its canvas, so uploading it no longer holds up the frame
+  on phones. Off by default. Turn it on for timers and counters that change every frame.
+
 ## 0.34.4 - 2026-12-16
 
 ### Added

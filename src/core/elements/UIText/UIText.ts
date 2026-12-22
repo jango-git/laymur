@@ -248,7 +248,13 @@ export class UIText extends UICanvasElement implements UIContentAspectElement {
   }
 
   protected override drawContent(context: UICanvasRenderingContext2D): void {
-    renderTextLines(context, this.textLayout.lines, this.contentParagraph.isRTL, this.placement);
+    renderTextLines(
+      context,
+      this.textLayout.lines,
+      this.contentParagraph.isRTL,
+      this.placement,
+      this.frequentRedraw,
+    );
   }
 
   /**

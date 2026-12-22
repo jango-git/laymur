@@ -1,4 +1,4 @@
-import type { UICanvas, UICanvasRenderingContext2D } from "../../miscellaneous/canvas.js";
+import type { UICanvasRenderingContext2D } from "../../miscellaneous/canvas.js";
 import { createCanvas, getCanvas2DContext } from "../../miscellaneous/canvas.js";
 import type { UIPaintBox } from "../../miscellaneous/paint/UIPaint.Internal.js";
 import { toCanvasPaint } from "../../miscellaneous/paint/UIPaint.js";
@@ -19,9 +19,12 @@ import { calculateTextSize } from "./UIText.Measuring.js";
 /** Color the silhouette casting a shadow is drawn with. The shadow takes only its alpha. */
 const SILHOUETTE_COLOR = "#000000";
 
-/** Canvas the silhouettes are drawn on, shared by all texts, created on first use and shrunk after */
-let silhouetteCanvas: UICanvas | undefined;
-let silhouetteContext: UICanvasRenderingContext2D | undefined;
+/**
+ * Contexts of the canvases the silhouettes are drawn on, by `frequentRedraw` of the text, so both
+ * canvases of a shadow are in the same memory. Shared by all texts, created on first use and
+ * shrunk after.
+ */
+const silhouetteContexts = new Map<boolean, UICanvasRenderingContext2D>();
 
 /** Chunk with the place it is drawn at */
 interface UIPlacedChunk {
@@ -121,20 +124,28 @@ function drawChunk(
 /**
  * Gives the shared silhouette canvas, cleared and sized like the target, with its transform.
  * @param target Canvas context the shadows are drawn on
+ * @param frequentRedraw Whether the target is kept in main memory
  * @throws If the browser gives no 2D context
  */
-function prepareSilhouette(target: UICanvasRenderingContext2D): UICanvasRenderingContext2D {
+function prepareSilhouette(
+  target: UICanvasRenderingContext2D,
+  frequentRedraw: boolean,
+): UICanvasRenderingContext2D {
   const { width, height } = target.canvas;
-  if (silhouetteCanvas === undefined || silhouetteContext === undefined) {
-    silhouetteCanvas = createCanvas(width, height);
-    const context = getCanvas2DContext(silhouetteCanvas);
+  let silhouetteContext = silhouetteContexts.get(frequentRedraw);
+  if (silhouetteContext === undefined) {
+    const context = getCanvas2DContext(createCanvas(width, height), frequentRedraw);
     if (!context) {
       throw new Error("UIText.renderTextLines: failed to create canvas context for shadows");
     }
     silhouetteContext = context;
-  } else if (silhouetteCanvas.width !== width || silhouetteCanvas.height !== height) {
-    silhouetteCanvas.width = width;
-    silhouetteCanvas.height = height;
+    silhouetteContexts.set(frequentRedraw, context);
+  } else if (
+    silhouetteContext.canvas.width !== width ||
+    silhouetteContext.canvas.height !== height
+  ) {
+    silhouetteContext.canvas.width = width;
+    silhouetteContext.canvas.height = height;
   }
   silhouetteContext.setTransform(1, 0, 0, 1, 0, 0);
   silhouetteContext.clearRect(0, 0, width, height);
@@ -169,7 +180,11 @@ function drawSilhouette(context: UICanvasRenderingContext2D, chunks: UIPlacedChu
  * hand. The shared silhouette canvas is shrunk afterwards, since a canvas keeps its memory while
  * it is large.
  */
-function drawShadows(context: UICanvasRenderingContext2D, placed: UIPlacedChunk[]): void {
+function drawShadows(
+  context: UICanvasRenderingContext2D,
+  placed: UIPlacedChunk[],
+  frequentRedraw: boolean,
+): void {
   let depthCount = 0;
   for (const { chunk } of placed) {
     depthCount = Math.max(depthCount, chunk.style.shadows.length);
@@ -198,7 +213,7 @@ function drawShadows(context: UICanvasRenderingContext2D, placed: UIPlacedChunk[
     }
 
     for (const { shadow, chunks } of groups.values()) {
-      const silhouette = prepareSilhouette(context);
+      const silhouette = prepareSilhouette(context, frequentRedraw);
       drawSilhouette(silhouette, chunks);
 
       context.save();
@@ -212,6 +227,7 @@ function drawShadows(context: UICanvasRenderingContext2D, placed: UIPlacedChunk[
     }
   }
 
+  const silhouetteCanvas = silhouetteContexts.get(frequentRedraw)?.canvas;
   if (silhouetteCanvas !== undefined) {
     silhouetteCanvas.width = 1;
     silhouetteCanvas.height = 1;
@@ -263,19 +279,21 @@ function drawFills(context: UICanvasRenderingContext2D, placed: UIPlacedChunk[])
  * Draws text lines on a cleared canvas whose transform maps text pixels onto it. Shadows of all
  * chunks go first, then outlines from the outermost, then the glyphs, so the layers of one span
  * never cover those of another.
+ * @param frequentRedraw Whether the canvas is kept in main memory
  */
 export function renderTextLines(
   context: UICanvasRenderingContext2D,
   lines: UITextLine[],
   isRTL: boolean,
   placement: UITextPlacement,
+  frequentRedraw: boolean,
 ): void {
   context.scale(placement.scale, placement.scale);
   context.direction = isRTL ? "rtl" : "ltr";
   context.textAlign = "left";
 
   const placed = placeChunks(lines, isRTL, placement);
-  drawShadows(context, placed);
+  drawShadows(context, placed, frequentRedraw);
   drawStrokes(context, placed);
   drawFills(context, placed);
 }

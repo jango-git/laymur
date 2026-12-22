@@ -1,7 +1,6 @@
-import type { UIColorConfig } from "../../miscellaneous/color/UIColor.Internal.js";
 import type { UIInsetsConfig } from "../../miscellaneous/insets/UIInsets.Internal.js";
 import type { UITextStyleConfig } from "../../miscellaneous/text-style/UITextStyle.Internal.js";
-import type { UIElementOptions } from "../UIElement/UIElement.Internal.js";
+import type { UICanvasElementOptions } from "../UICanvasElement/UICanvasElement.Internal.js";
 
 /** Base direction used for bidirectional text reordering */
 export enum UITextDirection {
@@ -32,9 +31,7 @@ export enum UITextLineBox {
   FONT = 1,
 }
 
-export interface UITextOptions extends UIElementOptions {
-  /** Multiplicative tint */
-  color: UIColorConfig;
+export interface UITextOptions extends UICanvasElementOptions {
   /** Text padding in pixels of the style */
   padding: UIInsetsConfig;
   /** Default style applied to all spans */

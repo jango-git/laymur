@@ -45,13 +45,21 @@ function createContext2D(): Context2DStub {
 class CanvasStub {
   public width = 300;
   public height = 150;
+  /** Settings the 2D context was created with */
+  public settings: CanvasRenderingContext2DSettings | undefined;
   private context: Context2DStub | null = null;
 
-  public getContext(type: string): Context2DStub | null {
+  public getContext(
+    type: string,
+    settings?: CanvasRenderingContext2DSettings,
+  ): Context2DStub | null {
     if (type !== "2d") {
       return null;
     }
-    this.context ??= createContext2D();
+    if (this.context === null) {
+      this.context = createContext2D();
+      this.settings = settings;
+    }
     return this.context;
   }
 }
