@@ -42,8 +42,12 @@ export abstract class UIElement extends UIDrawnElement {
   /** Whether the color of the element is fully transparent, see applyColorAlpha */
   private transparent = false;
 
-  /** Layout and draw-order versions the plane was last placed by */
+  /** Layout, draw order and micro transform the plane was last placed by */
   private placedSolverVersion = -1;
+  private placedX = NaN;
+  private placedY = NaN;
+  private placedWidth = NaN;
+  private placedHeight = NaN;
   private placedOrderVersion = -1;
   private placedMicroVersion = -1;
   /** Layout version content sized by the element was last measured at */
@@ -118,7 +122,7 @@ export abstract class UIElement extends UIDrawnElement {
   /** Whether the layout, the draw order or the micro transform changed since the plane was last placed */
   protected get placementChanged(): boolean {
     return (
-      this.solverWrapper.version !== this.placedSolverVersion ||
+      this.checkMoved() ||
       this.orderWrapper.version !== this.placedOrderVersion ||
       this.micro.version !== this.placedMicroVersion
     );
@@ -176,10 +180,6 @@ export abstract class UIElement extends UIDrawnElement {
     super.destroyInternal();
   }
 
-  protected override onMaskChanged(): void {
-    this.applyMask();
-  }
-
   protected setPlaneTransform(): void {
     if (this.placementChanged) {
       this.sceneWrapper.setTransform(
@@ -218,6 +218,10 @@ export abstract class UIElement extends UIDrawnElement {
   /** Records the layout, draw order and micro transform the plane is placed by */
   protected recordPlacement(): void {
     this.placedSolverVersion = this.solverWrapper.version;
+    this.placedX = this.x;
+    this.placedY = this.y;
+    this.placedWidth = this.width;
+    this.placedHeight = this.height;
     this.placedOrderVersion = this.orderWrapper.version;
     this.placedMicroVersion = this.micro.version;
   }
@@ -247,6 +251,27 @@ export abstract class UIElement extends UIDrawnElement {
    */
   protected override onCompile(): void {
     this.writePlane();
+  }
+
+  /**
+   * Whether the solver moved or resized the element since the plane was last placed. If it did
+   * not, the element is compared again only after another change of the layout.
+   */
+  private checkMoved(): boolean {
+    const { version } = this.solverWrapper;
+    if (version === this.placedSolverVersion) {
+      return false;
+    }
+    if (
+      this.x === this.placedX &&
+      this.y === this.placedY &&
+      this.width === this.placedWidth &&
+      this.height === this.placedHeight
+    ) {
+      this.placedSolverVersion = version;
+      return false;
+    }
+    return true;
   }
 
   /** Creates a plane with the visibility, transparency, blend and color adjustment of the element */
@@ -288,9 +313,8 @@ export abstract class UIElement extends UIDrawnElement {
   }
 
   /**
-   * Brings the plane mask up to date. Called when the mask is set or taken off, since masked
-   * planes are another shader variant, and every frame, since the mask data follows the layout and
-   * micro transform of the mask source.
+   * Brings the plane mask up to date, before the programs are built and every frame, since the mask
+   * data follows the layout and micro transform of the mask source.
    */
   private applyMask(): void {
     const mask = this.mask;

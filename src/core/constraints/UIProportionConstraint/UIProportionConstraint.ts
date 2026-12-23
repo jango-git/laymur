@@ -8,7 +8,6 @@ import { assertValidProportionConstraintOptions } from "./UIProportionConstraint
 
 /** Maintains proportional size relationship along one axis (size of A * proportion = size of B) */
 export abstract class UIProportionConstraint extends UISingleParameterConstraint {
-  protected override readonly constraint: number;
   private proportionInternal: number;
 
   /** @param vertical True to relate heights, false to relate widths */
@@ -23,14 +22,7 @@ export abstract class UIProportionConstraint extends UISingleParameterConstraint
     super(assertValidConstraintArguments(a, b, "UIProportionConstraint.constructor"), options);
 
     this.proportionInternal = options.proportion ?? 1;
-    this.constraint = this.solverWrapper.createConstraint(
-      new UIExpression(0),
-      this.buildRHS(),
-      this.relation,
-      this.priority,
-      this.enabled,
-      this,
-    );
+    this.create();
   }
 
   public get proportion(): number {
@@ -42,17 +34,15 @@ export abstract class UIProportionConstraint extends UISingleParameterConstraint
     assertValidPositiveNumber(value, "UIProportionConstraint.proportion");
     if (this.proportionInternal !== value) {
       this.proportionInternal = value;
-      this.solverWrapper.setConstraintRHS(this.constraint, this.buildRHS());
+      this.applyExpression();
     }
   }
 
-  /** Size of A * proportion - size of B */
-  private buildRHS(): UIExpression {
-    const aSize = this.vertical ? this.a.hVariable : this.a.wVariable;
-    const bSize = this.vertical ? this.b.hVariable : this.b.wVariable;
-    return UIExpression.minus(
-      new UIExpression(0, [[aSize, this.proportionInternal]]),
-      new UIExpression(0, [[bSize, 1]]),
-    );
+  /** Size of B - size of A * proportion */
+  protected override buildExpression(): UIExpression {
+    const { a, b, vertical } = this;
+    return new UIExpression()
+      .plus(vertical ? b.hVariable : b.wVariable, 1)
+      .minus(vertical ? a.hVariable : a.wVariable, this.proportionInternal);
   }
 }

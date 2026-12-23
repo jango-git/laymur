@@ -1,7 +1,7 @@
 import { assertNotDestroyed, assertValidNumber } from "../../miscellaneous/asserts.js";
 import type { UIPlaneElement, UIPointElement } from "../../miscellaneous/shared.js";
 import { UIExpression } from "../../miscellaneous/UIExpression.js";
-import { buildAnchorExpression, DEFAULT_ANCHOR } from "../constraintAnchors.js";
+import { addAnchor, DEFAULT_ANCHOR } from "../constraintAnchors.js";
 import { assertValidConstraintArguments } from "../constraintAsserts.js";
 import { UISingleParameterConstraint } from "../UISingleParameterConstraint/UISingleParameterConstraint.js";
 import type { UIDistanceConstraintOptions } from "./UIDistanceConstraint.Internal.js";
@@ -9,8 +9,6 @@ import { assertValidDistanceConstraintOptions } from "./UIDistanceConstraint.Int
 
 /** Maintains distance between elements along one axis with configurable anchors */
 export abstract class UIDistanceConstraint extends UISingleParameterConstraint {
-  protected override readonly constraint: number;
-
   private anchorAInternal: number;
   private anchorBInternal: number;
   private distanceInternal: number;
@@ -30,14 +28,7 @@ export abstract class UIDistanceConstraint extends UISingleParameterConstraint {
     this.anchorBInternal = options.anchorB ?? DEFAULT_ANCHOR;
     this.distanceInternal = options.distance ?? 0;
 
-    this.constraint = this.solverWrapper.createConstraint(
-      this.buildLHS(),
-      new UIExpression(this.distanceInternal),
-      this.relation,
-      this.priority,
-      this.enabled,
-      this,
-    );
+    this.create();
   }
 
   /** Distance from the anchor on A to the anchor on B (B - A) in world units */
@@ -60,7 +51,7 @@ export abstract class UIDistanceConstraint extends UISingleParameterConstraint {
     assertValidNumber(value, "UIDistanceConstraint.distance");
     if (this.distanceInternal !== value) {
       this.distanceInternal = value;
-      this.solverWrapper.setConstraintRHS(this.constraint, new UIExpression(this.distanceInternal));
+      this.applyExpression();
     }
   }
 
@@ -69,7 +60,7 @@ export abstract class UIDistanceConstraint extends UISingleParameterConstraint {
     assertValidNumber(value, "UIDistanceConstraint.anchorA");
     if (this.anchorAInternal !== value) {
       this.anchorAInternal = value;
-      this.solverWrapper.setConstraintLHS(this.constraint, this.buildLHS());
+      this.applyExpression();
     }
   }
 
@@ -78,15 +69,15 @@ export abstract class UIDistanceConstraint extends UISingleParameterConstraint {
     assertValidNumber(value, "UIDistanceConstraint.anchorB");
     if (this.anchorBInternal !== value) {
       this.anchorBInternal = value;
-      this.solverWrapper.setConstraintLHS(this.constraint, this.buildLHS());
+      this.applyExpression();
     }
   }
 
-  /** Anchor position on B minus anchor position on A */
-  private buildLHS(): UIExpression {
-    return UIExpression.minus(
-      buildAnchorExpression(this.b, this.anchorBInternal, this.vertical),
-      buildAnchorExpression(this.a, this.anchorAInternal, this.vertical),
-    );
+  /** Anchor position on B minus anchor position on A minus the distance */
+  protected override buildExpression(): UIExpression {
+    const expression = new UIExpression(-this.distanceInternal);
+    addAnchor(expression, this.b, this.anchorBInternal, this.vertical, 1);
+    addAnchor(expression, this.a, this.anchorAInternal, this.vertical, -1);
+    return expression;
   }
 }

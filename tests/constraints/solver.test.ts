@@ -4,6 +4,7 @@ import type { UIConstraint } from "../../src/core/index.js";
 import {
   UICustomConstraint,
   UIExpression,
+  UIHorizontalProportionConstraint,
   UIOrientation,
   UIPriority,
   UIWidthConstraint,
@@ -61,6 +62,26 @@ describe("constraint orientation", () => {
     layer.destroy();
   });
 
+  it("shows the handlers of a turn the layout of the new orientation", () => {
+    const layer = createLayer({ width: 800, height: 400 });
+    const box = createBox(layer, { width: 10 });
+    const widths: number[] = [];
+    layer.signalResized.on(() => widths.push(box.width));
+    layer.signalOrientationChanged.on(() => widths.push(box.width));
+    new UIHorizontalProportionConstraint(layer, box, {
+      proportion: 0.5,
+      orientation: UIOrientation.HORIZONTAL,
+    });
+    new UIHorizontalProportionConstraint(layer, box, {
+      proportion: 0.9,
+      orientation: UIOrientation.VERTICAL,
+    });
+    expect(box.width).toBe(400);
+    layer.resize(400, 800);
+    expect(widths).toEqual([360, 360]);
+    layer.destroy();
+  });
+
   it("switches a constraint off when its orientation no longer includes the layer's", () => {
     const layer = createLayer({ width: 400, height: 200 });
     const box = createBox(layer, { width: 10 });
@@ -79,7 +100,9 @@ describe("constraint conflicts", () => {
     const box = createBox(layer);
     const first = new UIWidthConstraint(box, { width: 100 });
     const second = new UIWidthConstraint(box, { width: 50, name: "narrow" });
-    expect(() => box.width).toThrow(/UIWidthConstraint "narrow"/);
+    expect(() => box.width).toThrow(
+      /UIWidthConstraint "narrow" \(conflicts with UIWidthConstraint\)/,
+    );
     expect(first.applied).toBe(true);
     expect(second.applied).toBe(false);
     expect(box.width).toBe(100);
@@ -148,13 +171,47 @@ describe("UICustomConstraint", () => {
     custom.setLHS(new UIExpression(0, [[a.wVariable, 1]]));
     layer.update(0);
     expect(a.width).toBe(100);
-    expect(custom.isUsingVariable(a.wVariable)).toBe(true);
-    expect(custom.isUsingVariable(a.xVariable)).toBe(false);
+    layer.destroy();
+  });
+
+  it("does not take a variable of another layer", () => {
+    const layer = createLayer();
+    const other = createLayer();
+    const box = createBox(other);
+    const lhs = new UIExpression(0, [[box.wVariable, 1]]);
+    expect(() => new UICustomConstraint(layer, lhs, new UIExpression(40))).toThrow(/another layer/);
+    expect(layer.constraintRegistry).toHaveLength(0);
+    layer.destroy();
+    other.destroy();
+  });
+
+  it("keeps its sides when the given expressions change later", () => {
+    const layer = createLayer();
+    const a = createBox(layer);
+    const lhs = new UIExpression(0, [[a.wVariable, 1]]);
+    const custom = new UICustomConstraint(layer, lhs, new UIExpression(40));
+    lhs.multiply(2);
+    custom.setRHS(new UIExpression(60));
+    layer.update(0);
+    expect(a.width).toBe(60);
     layer.destroy();
   });
 });
 
 describe("UILayer constraint registry", () => {
+  it("reports an added constraint once it is ready", () => {
+    const layer = createLayer();
+    const box = createBox(layer, { width: 10 });
+    const seen: unknown[] = [];
+    layer.signalConstraintAdded.on((_layer, constraint) => {
+      const { width, priority, applied } = constraint as UIWidthConstraint;
+      seen.push([width, priority, applied, box.width]);
+    });
+    new UIWidthConstraint(box, { width: 40 });
+    expect(seen).toEqual([[40, UIPriority.P0, true, 40]]);
+    layer.destroy();
+  });
+
   it("reports constraints added and removed", () => {
     const layer = createLayer();
     const box = createBox(layer);

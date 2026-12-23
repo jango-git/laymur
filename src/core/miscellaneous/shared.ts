@@ -1,6 +1,7 @@
 import type { FerrsignView1 } from "ferrsign";
 
 import { UILayer } from "../layers/UILayer/UILayer.js";
+import type { UISolverVariable } from "../wrappers/UISolverWrapper/UISolverWrapper.Internal.js";
 
 /** Objects that belong to a UI layer */
 export interface UILayerElement {
@@ -10,9 +11,9 @@ export interface UILayerElement {
 /** UI elements with position in 2D space */
 export interface UIPointElement {
   /** Solver variable for x coordinate */
-  readonly xVariable: number;
+  readonly xVariable: UISolverVariable;
   /** Solver variable for y coordinate */
-  readonly yVariable: number;
+  readonly yVariable: UISolverVariable;
 
   /** X coordinate in world units */
   readonly x: number;
@@ -23,9 +24,9 @@ export interface UIPointElement {
 /** UI elements with position and dimensions */
 export interface UIPlaneElement extends UIPointElement {
   /** Solver variable for width */
-  readonly wVariable: number;
+  readonly wVariable: UISolverVariable;
   /** Solver variable for height */
-  readonly hVariable: number;
+  readonly hVariable: UISolverVariable;
 
   /** Width in world units */
   readonly width: number;
@@ -64,23 +65,25 @@ export function isUILayerElement(obj: unknown): obj is UILayerElement {
   return typeof obj === "object" && obj !== null && "layer" in obj && obj.layer instanceof UILayer;
 }
 
+/** Tells by the solver variables. Reading a coordinate would solve the layout. */
 export function isUIPointElement(obj: unknown): obj is UIPointElement {
   return (
     typeof obj === "object" &&
     obj !== null &&
-    typeof (obj as UIPointElement).xVariable === "number" &&
-    typeof (obj as UIPointElement).yVariable === "number" &&
-    typeof (obj as UIPointElement).x === "number" &&
-    typeof (obj as UIPointElement).y === "number"
+    typeof (obj as UIPointElement).xVariable === "object" &&
+    typeof (obj as UIPointElement).yVariable === "object" &&
+    "x" in obj &&
+    "y" in obj
   );
 }
 
+/** Tells by the solver variables. Reading a size would solve the layout. */
 export function isUIPlaneElement(obj: unknown): obj is UIPlaneElement {
   return (
     isUIPointElement(obj) &&
-    typeof (obj as UIPlaneElement).wVariable === "number" &&
-    typeof (obj as UIPlaneElement).hVariable === "number" &&
-    typeof (obj as UIPlaneElement).width === "number" &&
-    typeof (obj as UIPlaneElement).height === "number"
+    typeof (obj as UIPlaneElement).wVariable === "object" &&
+    typeof (obj as UIPlaneElement).hVariable === "object" &&
+    "width" in obj &&
+    "height" in obj
   );
 }

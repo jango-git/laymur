@@ -16,8 +16,6 @@ import type { UIAspectConstraintOptions } from "./UIAspectConstraint.Internal.js
  * keeps the current ratio of any other element.
  */
 export class UIAspectConstraint extends UISingleParameterConstraint {
-  protected override readonly constraint: number;
-
   private aspectInternal: number;
   /** Element whose content aspect the constraint follows, null once an aspect is set */
   private followedContent: UIContentAspectElement | null = null;
@@ -45,14 +43,7 @@ export class UIAspectConstraint extends UISingleParameterConstraint {
     } else {
       this.aspectInternal = element.width / element.height;
     }
-    this.constraint = this.solverWrapper.createConstraint(
-      this.buildLHS(),
-      new UIExpression(0),
-      this.relation,
-      this.priority,
-      this.enabled,
-      this,
-    );
+    this.create();
   }
 
   /** Current aspect ratio (width/height) */
@@ -73,24 +64,24 @@ export class UIAspectConstraint extends UISingleParameterConstraint {
     super.destroyInternal();
   }
 
+  /** width - height * aspect, constrained against 0 */
+  protected override buildExpression(): UIExpression {
+    return new UIExpression(0, [
+      [this.element.wVariable, 1],
+      [this.element.hVariable, -this.aspectInternal],
+    ]);
+  }
+
   private applyAspect(value: number): void {
     if (this.aspectInternal !== value) {
       this.aspectInternal = value;
-      this.solverWrapper.setConstraintLHS(this.constraint, this.buildLHS());
+      this.applyExpression();
     }
   }
 
   private stopFollowingContent(): void {
     this.followedContent?.signalContentAspectChanged.off(this.onContentAspectChanged);
     this.followedContent = null;
-  }
-
-  /** width - height * aspect, constrained against 0 */
-  private buildLHS(): UIExpression {
-    return new UIExpression(0, [
-      [this.element.wVariable, 1],
-      [this.element.hVariable, -this.aspectInternal],
-    ]);
   }
 
   private readonly onContentAspectChanged = (aspect: number): void => {

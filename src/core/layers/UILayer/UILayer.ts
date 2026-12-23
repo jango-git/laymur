@@ -22,7 +22,11 @@ import type { UIOrderWrapperView } from "../../wrappers/UIOrderWrapper/UIOrderWr
 import { UIOrderWrapper } from "../../wrappers/UIOrderWrapper/UIOrderWrapper.js";
 import type { UISceneWrapperView } from "../../wrappers/UISceneWrapper/UISceneWrapper.Internal.js";
 import { UISceneWrapper } from "../../wrappers/UISceneWrapper/UISceneWrapper.js";
-import type { UISolverWrapperView } from "../../wrappers/UISolverWrapper/UISolverWrapper.Internal.js";
+import type {
+  UIConstraintConflict,
+  UISolverVariable,
+  UISolverWrapperView,
+} from "../../wrappers/UISolverWrapper/UISolverWrapper.Internal.js";
 import { UISolverWrapper } from "../../wrappers/UISolverWrapper/UISolverWrapper.js";
 import { UICanvasOutput } from "../UILayerOutput/UICanvasOutput.js";
 import type { UILayerOutput } from "../UILayerOutput/UILayerOutput.js";
@@ -51,13 +55,13 @@ export abstract class UILayer implements UIPlaneElement {
   /** Optional layer name */
   public name = "";
   /** Solver variable for x coordinate */
-  public readonly xVariable: number;
+  public readonly xVariable: UISolverVariable;
   /** Solver variable for y coordinate */
-  public readonly yVariable: number;
+  public readonly yVariable: UISolverVariable;
   /** Solver variable for width */
-  public readonly wVariable: number;
+  public readonly wVariable: UISolverVariable;
   /** Solver variable for height */
-  public readonly hVariable: number;
+  public readonly hVariable: UISolverVariable;
 
   /**
    * Where the content of the layer is drawn, chosen by the subclass
@@ -69,8 +73,8 @@ export abstract class UILayer implements UIPlaneElement {
   private readonly input = new UILayerInput(this, this.inputWrapperInternal, () =>
     this.acceptsInput(),
   );
-  private readonly solverWrapperInternal = new UISolverWrapper((constraints) => {
-    this.reportRejectedConstraints(constraints);
+  private readonly solverWrapperInternal = new UISolverWrapper((conflicts) => {
+    this.reportConflicts(conflicts);
   });
   private readonly sceneWrapperInternal: UISceneWrapper;
 
@@ -565,7 +569,9 @@ export abstract class UILayer implements UIPlaneElement {
       element.destroy();
     }
     this.destroyMasksUsingSource(this);
-    this.destroyConstraints(() => true);
+    for (const constraint of [...this.constraintRegistryInternal]) {
+      constraint.destroy();
+    }
     this.input.clear();
     this.sceneWrapperInternal.destroy();
     this.output.destroy();
@@ -591,10 +597,10 @@ export abstract class UILayer implements UIPlaneElement {
    * can remove its variables.
    * @internal
    */
-  public destroyConstraintsUsingVariables(variables: readonly number[]): void {
-    this.destroyConstraints((constraint) =>
-      variables.some((variable) => constraint.isUsingVariable(variable)),
-    );
+  public destroyConstraintsUsingVariables(variables: readonly UISolverVariable[]): void {
+    for (const constraint of this.solverWrapperInternal.findOwners(variables)) {
+      constraint.destroy();
+    }
   }
 
   /**
@@ -648,9 +654,6 @@ export abstract class UILayer implements UIPlaneElement {
     if (this.destroyedInternal) {
       throw new Error(`UILayer.addConstraint: layer is destroyed`);
     }
-    if (this.constraintRegistryInternal.includes(constraint)) {
-      throw new Error(`UILayer.addConstraint: constraint is already added to this layer`);
-    }
     this.constraintRegistryInternal.push(constraint);
     this.signalConstraintAddedInternal.emit(this, constraint);
   }
@@ -671,9 +674,8 @@ export abstract class UILayer implements UIPlaneElement {
     this.solverWrapperInternal.suggestVariableValue(this.hVariable, height);
     this.output.resize(width, height);
 
-    /* Updated before the signals, so that a resize handler reads the new orientation */
-    const orientationChanged = orientation !== this.orientationInternal;
-    this.orientationInternal = orientation;
+    /* Updated before the signals, so that their handlers read the new orientation and its layout */
+    const orientationChanged = this.setOrientation(orientation);
 
     this.signalResizedInternal.emit(width, height, this);
     if (orientationChanged) {
@@ -694,8 +696,7 @@ export abstract class UILayer implements UIPlaneElement {
    */
   protected refreshOrientation(): void {
     const orientation = this.calculateOrientation(this.width, this.height);
-    if (orientation !== this.orientationInternal) {
-      this.orientationInternal = orientation;
+    if (this.setOrientation(orientation)) {
       this.signalOrientationChangedInternal.emit(this.orientationInternal, this);
     }
   }
@@ -732,6 +733,21 @@ export abstract class UILayer implements UIPlaneElement {
     }
     this.signalSynchronizedInternal.emit(this);
     this.sceneWrapperInternal.flush();
+  }
+
+  /**
+   * Switches the constraints over too, so that the layout is of the new orientation at once
+   * @returns Whether the orientation changed
+   */
+  private setOrientation(value: UILayerOrientation): boolean {
+    if (value === this.orientationInternal) {
+      return false;
+    }
+    this.orientationInternal = value;
+    for (const constraint of this.constraintRegistryInternal) {
+      constraint.updateOrientation();
+    }
+    return true;
   }
 
   /** Whether the layer passes pointer events on to its elements */
@@ -774,26 +790,17 @@ export abstract class UILayer implements UIPlaneElement {
     this.signalContextRestoredInternal.emit(this);
   };
 
-  /** A removal signal handler may destroy other constraints, so the registry is walked over a copy */
-  private destroyConstraints(predicate: (constraint: UIConstraint) => boolean): void {
-    for (const constraint of [...this.constraintRegistryInternal]) {
-      if (!constraint.destroyed && predicate(constraint)) {
-        constraint.destroy();
-      }
-    }
-  }
-
   /**
-   * Reports constraints the solver rejected for conflicting with required constraints. Throws in
+   * Reports required constraints the solver left out and the ones they conflict with. Throws in
    * development builds. Warns in production builds, where the layout goes on without them.
    */
-  private reportRejectedConstraints(constraints: readonly UIConstraint[]): void {
-    const names = constraints.map((constraint) =>
-      constraint.name === ""
-        ? constraint.constructor.name
-        : `${constraint.constructor.name} "${constraint.name}"`,
+  private reportConflicts(conflicts: readonly UIConstraintConflict[]): void {
+    const descriptions = conflicts.map(({ constraint, opponents }) =>
+      opponents.length === 0
+        ? describeConstraint(constraint)
+        : `${describeConstraint(constraint)} (conflicts with ${opponents.map(describeConstraint).join(", ")})`,
     );
-    const message = `UILayer "${this.name}": constraints conflict with required (P0) constraints and are not applied: ${names.join(", ")}`;
+    const message = `UILayer "${this.name}": required (P0) constraints conflict, and these are not applied: ${descriptions.join("; ")}`;
     if (process.env.NODE_ENV !== "production") {
       throw new Error(message);
     }
@@ -806,4 +813,9 @@ export abstract class UILayer implements UIPlaneElement {
    * size of the layer and its pixel density, which elements rasterize at
    */
   protected abstract prepareOutput(renderer: WebGLRenderer): void;
+}
+
+/** Kind of the constraint, with its name if it has one */
+function describeConstraint({ constructor, name }: UIConstraint): string {
+  return name === "" ? constructor.name : `${constructor.name} "${name}"`;
 }

@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { UILayer } from "../../src/core/index.js";
 import { UIImage, UIMode, UIText, UITextureLayer } from "../../src/core/index.js";
 import type { UISceneWrapper } from "../../src/core/wrappers/UISceneWrapper/UISceneWrapper.js";
+import { createBox, createLayer } from "../helpers/elements.js";
 import { contentObjects, versionOf } from "../helpers/layers.js";
 
 function planeMeshes(layer: UILayer): Mesh<never, ShaderMaterial>[] {
@@ -182,6 +183,24 @@ describe("drawing of hidden elements", () => {
     const shownTextureVersion = wrapper.textureVersion;
     texture.needsUpdate = true;
     expect(wrapper.textureVersion).toBeGreaterThan(shownTextureVersion);
+    layer.destroy();
+  });
+});
+
+describe("a change of the layout", () => {
+  it("changes the scene only by the elements it moves", () => {
+    const layer = createLayer();
+    const box = createBox(layer);
+    const image = new UIImage(layer, new Texture({ width: 8, height: 8 } as never));
+    new UIImage(layer, new Texture({ width: 8, height: 8 } as never));
+    layer.update(0);
+    const version = versionOf(layer);
+    box.x = 50;
+    layer.update(0);
+    expect(versionOf(layer)).toBe(version);
+    image.x = 50;
+    layer.update(0);
+    expect(versionOf(layer)).toBe(version + 1);
     layer.destroy();
   });
 });

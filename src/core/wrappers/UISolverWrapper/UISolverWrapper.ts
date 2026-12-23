@@ -1,53 +1,53 @@
-import { Constraint, Expression, Solver, Variable } from "@lume/kiwi";
-
 import type { UIConstraint } from "../../constraints/UIConstraint.js";
-import { UIExpression } from "../../miscellaneous/UIExpression.js";
-import { convertPriority, UIPriority } from "../../miscellaneous/UIPriority.js";
-import { convertRelation, UIRelation } from "../../miscellaneous/UIRelation.js";
+import type { UIExpression } from "../../miscellaneous/UIExpression.js";
+import { UIPriority } from "../../miscellaneous/UIPriority.js";
+import type { UIRelation } from "../../miscellaneous/UIRelation.js";
+import { UISolverPlan } from "./UISolverPlan.js";
 import type {
   ConstraintDescription,
+  ConstraintTerm,
+  UIConstraintConflict,
+  UISolverVariable,
   UISolverWrapperView,
-  VariableDescription,
 } from "./UISolverWrapper.Internal.js";
+import { SOLVER_EPSILON } from "./UISolverWrapper.Internal.js";
+
+/** With more than one of so many constraints changed the plan is made anew instead of updated */
+const REPLAN_SHARE = 8;
 
 /**
- * Kiwi (Cassowary) solver behind index handles for variables and constraints:
- * - a P0 variable is held by a required equality constraint, any other one is an edit variable;
- * - constraints are changed, enabled and disabled in place;
- * - when kiwi throws on a change, the solver is dropped and rebuilt on the next read, and the
- *   rebuild skips and reports the constraints that conflict with required ones;
- * - values are solved on read, once after any change.
+ * Variables and constraints of a layer:
+ * - a P0 variable holds its value, any other one keeps it as far as the constraints let it;
+ * - values are solved on read, once after any change;
+ * - a change of a constraint has only what follows from it planned and solved again, see
+ *   UISolverPlan;
+ * - a required constraint that conflicts with earlier ones is left out and reported, and is tried
+ *   again once anything of that conflict changes.
  */
 export class UISolverWrapper implements UISolverWrapperView {
   private versionInternal = 0;
 
-  /** Undefined when the solver has to be rebuilt */
-  private solver? = new Solver();
-  private recalculationRequired = false;
-
-  private readonly variables = new Map<number, VariableDescription>();
-  private lastVariableIndex = 0;
-
-  private readonly constraints = new Map<number, ConstraintDescription>();
+  private readonly variables = new Set<UISolverVariable>();
+  private readonly constraints = new Set<ConstraintDescription>();
   private lastConstraintIndex = 0;
 
-  /** Enabled constraints the last rebuild could not add, see isConstraintApplied */
-  private readonly rejectedConstraints = new Set<number>();
-  /**
-   * Bumped by the changes that can resolve a conflict of required constraints: any change of a
-   * constraint and of a required variable. Suggested values of other variables are not required
-   * and cannot.
-   */
-  private structureVersion = 0;
-  /** Structure version as of the last rebuild */
-  private rebuiltStructureVersion = -1;
+  /** Undefined when the order of solving has to be planned from scratch */
+  private plan: UISolverPlan | undefined;
+  private recalculationRequired = false;
+  /** Constraints the plan has to be updated for */
+  private readonly changed = new Set<ConstraintDescription>();
+
+  /** Enabled constraints left out of the plan, see isConstraintApplied */
+  private readonly rejected = new Set<ConstraintDescription>();
+  /** Those of them reported already */
+  private reported = new Set<ConstraintDescription>();
 
   /**
-   * @param onConstraintsRejected Called after a rebuild with the constraints it newly found in
-   *   conflict with required constraints. The solver is complete by then, so it may throw.
+   * @param onConstraintsRejected Called after solving with the conflicts it newly found. The layout
+   *   is solved by then, so it may throw.
    */
   constructor(
-    private readonly onConstraintsRejected: (constraints: readonly UIConstraint[]) => void,
+    private readonly onConstraintsRejected: (conflicts: readonly UIConstraintConflict[]) => void,
   ) {}
 
   /** Bumped by every change to the variables or constraints, to compare with a value seen before */
@@ -55,559 +55,340 @@ export class UISolverWrapper implements UISolverWrapperView {
     return this.versionInternal;
   }
 
-  /**
-   * A P0 variable is held at its value by a required equality constraint, any other one is an
-   * edit variable the solver may move
-   * @returns Index of the variable
-   */
-  public createVariable(value: number, priority: UIPriority): number {
-    const index = this.lastVariableIndex++;
-    const variable = new Variable();
-
-    if (priority === UIPriority.P0) {
-      const description: VariableDescription = { variable, priority, value };
-      this.variables.set(index, description);
-
-      description.constraint = this.buildConstraint(
-        new UIExpression(0, [[index, 1]]),
-        new UIExpression(value),
-        UIRelation.EQUAL,
-        priority,
-      );
-      try {
-        this.solver?.addConstraint(description.constraint);
-      } catch {
-        this.solver = undefined;
-      }
-    } else {
-      this.variables.set(index, { variable, priority, value });
-
-      try {
-        this.solver?.addEditVariable(variable, convertPriority(priority));
-        this.solver?.suggestValue(variable, value);
-      } catch {
-        this.solver = undefined;
-      }
-    }
-
-    this.recalculationRequired = true;
-    this.structureVersion++;
+  /** A P0 variable is held at its value, any other one the constraints may move */
+  public createVariable(value: number, priority: UIPriority): UISolverVariable {
+    const variable: UISolverVariable = {
+      priority,
+      suggestedValue: value,
+      value,
+      known: priority === UIPriority.P0,
+      step: undefined,
+      stepIndex: 0,
+      group: undefined,
+      groupIndex: 0,
+      constraints: new Set(),
+    };
+    this.variables.add(variable);
     this.versionInternal++;
-    return index;
+    return variable;
   }
 
   /** @throws If the variable does not exist or a constraint uses it */
-  public removeVariable(index: number): void {
-    const description = this.variables.get(index);
-    if (description === undefined) {
+  public removeVariable(variable: UISolverVariable): void {
+    this.assertVariable(variable, "removeVariable.variable");
+    if (variable.constraints.size > 0) {
       throw new Error(
-        `UISolverWrapper.removeVariable.index: variable ${index} does not exist; its element may be destroyed`,
+        "UISolverWrapper.removeVariable.variable: a constraint uses the variable; destroy the constraint first",
       );
     }
-
-    for (const [cIndex, cDescription] of this.constraints) {
-      if (cDescription.lhs.hasTerm(index) || cDescription.rhs.hasTerm(index)) {
-        throw new Error(
-          `UISolverWrapper.removeVariable.index: variable ${index} is used in constraint ${cIndex}; destroy the constraint first`,
-        );
-      }
-    }
-
-    try {
-      description.constraint
-        ? this.solver?.removeConstraint(description.constraint)
-        : this.solver?.removeEditVariable(description.variable);
-    } catch {
-      this.solver = undefined;
-    }
-
-    this.variables.delete(index);
-    this.recalculationRequired = true;
-    this.structureVersion++;
+    this.variables.delete(variable);
     this.versionInternal++;
   }
 
-  public hasVariable(index: number): boolean {
-    return this.variables.has(index);
+  /**
+   * Does nothing if the value is the same. The value of a variable that required constraints
+   * determine is kept for when they no longer do.
+   * @throws If the variable does not exist
+   */
+  public suggestVariableValue(variable: UISolverVariable, value: number): void {
+    this.assertVariable(variable, "suggestVariableValue.variable");
+    if (variable.suggestedValue === value) {
+      return;
+    }
+    variable.suggestedValue = value;
+
+    const held = variable.priority === UIPriority.P0;
+    if (variable.known && !held) {
+      /* Moves nothing, unless a change not solved yet leaves the variable undetermined */
+      if (this.changed.size > 0) {
+        this.versionInternal++;
+      }
+      return;
+    }
+    variable.value = value;
+    if (held) {
+      this.plan?.invalidate();
+      this.rejected.forEach((constraint) => {
+        this.retry(constraint);
+      });
+    } else {
+      this.plan?.invalidateVariable(variable);
+    }
+    this.requireSolving();
   }
 
   /**
-   * Rebuilds the required constraint of a P0 variable, and suggests the value to the solver for
-   * any other one. Does nothing if the value is the same.
+   * Solves first if anything changed, unless no constraint uses the variable
    * @throws If the variable does not exist
    */
-  public suggestVariableValue(index: number, value: number): void {
-    const description = this.variables.get(index);
-    if (description === undefined) {
-      throw new Error(
-        `UISolverWrapper.suggestVariableValue.index: variable ${index} does not exist; its element may be destroyed`,
-      );
+  public readVariableValue(variable: UISolverVariable): number {
+    this.assertVariable(variable, "readVariableValue.variable");
+    if (variable.constraints.size === 0) {
+      return variable.suggestedValue;
     }
-
-    if (description.value !== value) {
-      description.value = value;
-
-      if (description.constraint) {
-        description.constraint = this.rebuildConstraint(
-          description.constraint,
-          new UIExpression().plus(index, 1),
-          new UIExpression(description.value),
-          UIRelation.EQUAL,
-          description.priority,
-        );
-      } else {
-        this.solver?.suggestValue(description.variable, value);
-      }
-
-      this.recalculationRequired = true;
-      if (description.constraint) {
-        this.structureVersion++;
-      }
-      this.versionInternal++;
-    }
-  }
-
-  /**
-   * Switching to or from P0 moves the variable between a required constraint and an edit variable
-   * @throws If the variable does not exist
-   */
-  public setVariablePriority(index: number, priority: UIPriority): void {
-    const description = this.variables.get(index);
-    if (description === undefined) {
-      throw new Error(
-        `UISolverWrapper.setVariablePriority.index: variable ${index} does not exist; its element may be destroyed`,
-      );
-    }
-
-    if (priority !== description.priority) {
-      description.priority = priority;
-
-      if (description.priority === UIPriority.P0) {
-        try {
-          if (this.solver?.hasEditVariable(description.variable) === true) {
-            this.solver.removeEditVariable(description.variable);
-          }
-        } catch {
-          this.solver = undefined;
-        }
-
-        const lhs = new UIExpression().plus(index, 1);
-        const rhs = new UIExpression(description.value);
-
-        description.constraint = this.buildConstraint(
-          lhs,
-          rhs,
-          UIRelation.EQUAL,
-          description.priority,
-        );
-
-        try {
-          this.solver?.addConstraint(description.constraint);
-        } catch {
-          this.solver = undefined;
-        }
-      } else {
-        if (description.constraint) {
-          try {
-            this.solver?.removeConstraint(description.constraint);
-          } catch {
-            this.solver = undefined;
-          }
-        }
-
-        description.constraint = undefined;
-        this.rebuildVariable(index, description);
-      }
-
-      this.recalculationRequired = true;
-      this.structureVersion++;
-      this.versionInternal++;
-    }
-  }
-
-  /**
-   * Solves first if anything changed, rebuilding a dropped solver
-   * @throws If the variable does not exist
-   */
-  public readVariableValue(index: number): number {
-    const description = this.variables.get(index);
-    if (description === undefined) {
-      throw new Error(
-        `UISolverWrapper.readVariableValue.index: variable ${index} does not exist; its element may be destroyed`,
-      );
-    }
-
     this.ensureSolved();
-    return description.variable.value();
+    return variable.value;
   }
 
   /**
    * Whether the solver applies a constraint, that is, it is enabled and not rejected. A required
    * constraint that conflicts with other required ones is rejected, the later created of them.
-   * Rejected constraints are tried again after any change of a constraint or a required variable.
    * @throws If the constraint does not exist
    */
-  public isConstraintApplied(index: number): boolean {
-    const description = this.constraints.get(index);
-    if (description === undefined) {
-      throw new Error(
-        `UISolverWrapper.isConstraintApplied.index: constraint ${index} does not exist; it may be destroyed`,
-      );
-    }
+  public isConstraintApplied(constraint: ConstraintDescription): boolean {
+    this.assertConstraint(constraint, "isConstraintApplied.constraint");
     this.ensureSolved();
-    return description.enabled && !this.rejectedConstraints.has(index);
+    return constraint.active;
   }
 
   /**
    * @param owner Constraint the solver constraint belongs to, named when it is rejected
-   * @returns Index of the constraint
+   * @throws If a variable of the expression does not exist
    */
   public createConstraint(
-    lhs: UIExpression,
-    rhs: UIExpression,
+    expression: UIExpression,
     relation: UIRelation,
     priority: UIPriority,
     enabled: boolean,
     owner: UIConstraint,
-  ): number {
-    const index = this.lastConstraintIndex++;
-    const constraint = this.buildConstraint(lhs, rhs, relation, priority);
-    this.constraints.set(index, {
-      constraint,
-      lhs: lhs.clone(),
-      rhs: rhs.clone(),
+  ): ConstraintDescription {
+    const constraint: ConstraintDescription = {
+      index: this.lastConstraintIndex++,
+      result: undefined,
+      group: undefined,
+      groupIndex: 0,
+      variables: [],
+      terms: [],
+      constant: 0,
       priority,
       relation,
       enabled,
+      active: enabled,
+      conflict: undefined,
       owner,
-    });
+    };
+    this.applyExpression(constraint, expression);
+
+    this.constraints.add(constraint);
     if (enabled) {
-      try {
-        this.solver?.addConstraint(constraint);
-      } catch {
-        this.solver = undefined;
-      }
-      this.recalculationRequired = true;
-      this.structureVersion++;
-      this.versionInternal++;
+      this.invalidate(constraint);
     }
-    return index;
-  }
-
-  /** @throws If the constraint does not exist */
-  public removeConstraint(index: number): void {
-    const description = this.constraints.get(index);
-    if (description === undefined) {
-      throw new Error(
-        `UISolverWrapper.removeConstraint.index: constraint ${index} does not exist; it may be destroyed`,
-      );
-    }
-
-    if (description.enabled && !this.rejectedConstraints.has(index)) {
-      try {
-        this.solver?.removeConstraint(description.constraint);
-      } catch {
-        this.solver = undefined;
-      }
-    }
-
-    this.constraints.delete(index);
-    this.rejectedConstraints.delete(index);
-    this.recalculationRequired = true;
-    this.structureVersion++;
-    this.versionInternal++;
-  }
-
-  /** @throws If the constraint does not exist */
-  public isConstraintUsingVariable(constraintIndex: number, variableIndex: number): boolean {
-    const description = this.constraints.get(constraintIndex);
-    if (description === undefined) {
-      throw new Error(
-        `UISolverWrapper.isConstraintUsingVariable.constraintIndex: constraint ${constraintIndex} does not exist; it may be destroyed`,
-      );
-    }
-    return description.lhs.hasTerm(variableIndex) || description.rhs.hasTerm(variableIndex);
-  }
-
-  /** @throws If the constraint does not exist */
-  public setConstraintLHS(index: number, lhs: UIExpression): void {
-    const description = this.constraints.get(index);
-    if (description === undefined) {
-      throw new Error(
-        `UISolverWrapper.setConstraintLHS.index: constraint ${index} does not exist; it may be destroyed`,
-      );
-    }
-
-    description.lhs.copy(lhs);
-    this.rebuildConstraintByDescription(description);
-    this.recalculationRequired = true;
-    this.structureVersion++;
-    this.versionInternal++;
-  }
-
-  /** @throws If the constraint does not exist */
-  public setConstraintRHS(index: number, rhs: UIExpression): void {
-    const description = this.constraints.get(index);
-    if (description === undefined) {
-      throw new Error(
-        `UISolverWrapper.setConstraintRHS.index: constraint ${index} does not exist; it may be destroyed`,
-      );
-    }
-
-    description.rhs.copy(rhs);
-    this.rebuildConstraintByDescription(description);
-    this.recalculationRequired = true;
-    this.structureVersion++;
-    this.versionInternal++;
-  }
-
-  /** @throws If the constraint does not exist */
-  public setConstraintRelation(index: number, relation: UIRelation): void {
-    const description = this.constraints.get(index);
-    if (description === undefined) {
-      throw new Error(
-        `UISolverWrapper.setConstraintRelation.index: constraint ${index} does not exist; it may be destroyed`,
-      );
-    }
-
-    if (description.relation !== relation) {
-      description.relation = relation;
-      this.rebuildConstraintByDescription(description);
-      this.recalculationRequired = true;
-      this.structureVersion++;
-      this.versionInternal++;
-    }
-  }
-
-  /** @throws If the constraint does not exist */
-  public setConstraintPriority(index: number, priority: UIPriority): void {
-    const description = this.constraints.get(index);
-    if (description === undefined) {
-      throw new Error(
-        `UISolverWrapper.setConstraintPriority.index: constraint ${index} does not exist; it may be destroyed`,
-      );
-    }
-
-    if (description.priority !== priority) {
-      description.priority = priority;
-      this.rebuildConstraintByDescription(description);
-      this.recalculationRequired = true;
-      this.structureVersion++;
-      this.versionInternal++;
-    }
-  }
-
-  /** @throws If the constraint does not exist */
-  public setConstraintEnabled(index: number, enabled: boolean): void {
-    const description = this.constraints.get(index);
-    if (description === undefined) {
-      throw new Error(
-        `UISolverWrapper.setConstraintEnabled.index: constraint ${index} does not exist; it may be destroyed`,
-      );
-    }
-
-    if (enabled !== description.enabled) {
-      description.enabled = enabled;
-      try {
-        description.enabled
-          ? this.solver?.addConstraint(description.constraint)
-          : this.solver?.removeConstraint(description.constraint);
-      } catch {
-        this.solver = undefined;
-      }
-      this.recalculationRequired = true;
-      this.structureVersion++;
-      this.versionInternal++;
-    }
-  }
-
-  /**
-   * Adds a variable again as an edit variable with its priority and value, and rebuilds the
-   * constraints that use it
-   */
-  private rebuildVariable(index: number, description: VariableDescription): void {
-    const dependConstraints: ConstraintDescription[] = [];
-
-    for (const cDescription of this.constraints.values()) {
-      if (cDescription.lhs.hasTerm(index) || cDescription.rhs.hasTerm(index)) {
-        try {
-          this.solver?.removeConstraint(cDescription.constraint);
-        } catch {
-          this.solver = undefined;
-        }
-        dependConstraints.push(cDescription);
-      }
-    }
-
-    /* A variable that was required (P0) has no edit variable yet */
-    try {
-      if (this.solver?.hasEditVariable(description.variable) === true) {
-        this.solver.removeEditVariable(description.variable);
-      }
-      this.solver?.addEditVariable(description.variable, convertPriority(description.priority));
-      this.solver?.suggestValue(description.variable, description.value);
-    } catch {
-      this.solver = undefined;
-    }
-
-    for (const cDescription of dependConstraints) {
-      cDescription.constraint = this.buildConstraint(
-        cDescription.lhs,
-        cDescription.rhs,
-        cDescription.relation,
-        cDescription.priority,
-      );
-    }
-
-    for (const cDescription of dependConstraints) {
-      try {
-        this.solver?.addConstraint(cDescription.constraint);
-      } catch {
-        this.solver = undefined;
-        break;
-      }
-    }
-  }
-
-  /** Rebuilds the kiwi constraint of a description. Only an enabled one is swapped in the solver. */
-  private rebuildConstraintByDescription(description: ConstraintDescription): void {
-    description.constraint = description.enabled
-      ? this.rebuildConstraint(
-          description.constraint,
-          description.lhs,
-          description.rhs,
-          description.relation,
-          description.priority,
-        )
-      : this.buildConstraint(
-          description.lhs,
-          description.rhs,
-          description.relation,
-          description.priority,
-        );
-  }
-
-  /** Replaces a constraint in the solver with one built anew */
-  private rebuildConstraint(
-    oldConstraint: Constraint,
-    lhs: UIExpression,
-    rhs: UIExpression,
-    relation: UIRelation,
-    priority: UIPriority,
-  ): Constraint {
-    try {
-      this.solver?.removeConstraint(oldConstraint);
-    } catch {
-      this.solver = undefined;
-    }
-
-    const constraint = this.buildConstraint(lhs, rhs, relation, priority);
-
-    try {
-      this.solver?.addConstraint(constraint);
-    } catch {
-      this.solver = undefined;
-    }
-
     return constraint;
   }
 
-  private buildConstraint(
-    lhs: UIExpression,
-    rhs: UIExpression,
-    relation: UIRelation,
-    priority: UIPriority,
-  ): Constraint {
-    return new Constraint(
-      this.convertExpression(lhs),
-      convertRelation(relation),
-      this.convertExpression(rhs),
-      convertPriority(priority),
-    );
+  /** @throws If the constraint does not exist */
+  public removeConstraint(constraint: ConstraintDescription): void {
+    this.assertConstraint(constraint, "removeConstraint.constraint");
+    for (const variable of constraint.variables) {
+      variable.constraints.delete(constraint);
+    }
+    this.constraints.delete(constraint);
+    this.retryConflictsWith(constraint);
+    if (constraint.active || constraint.group !== undefined) {
+      constraint.active = false;
+      this.invalidate(constraint, this.plan?.remove(constraint));
+    }
+  }
+
+  /** @returns Owners of the constraints that use any of the variables */
+  public findOwners(variables: readonly UISolverVariable[]): Set<UIConstraint> {
+    const owners = new Set<UIConstraint>();
+    for (const variable of variables) {
+      for (const { owner } of variable.constraints) {
+        owners.add(owner);
+      }
+    }
+    return owners;
+  }
+
+  /** @throws If the constraint does not exist */
+  public setConstraintExpression(
+    constraint: ConstraintDescription,
+    expression: UIExpression,
+  ): void {
+    this.assertConstraint(constraint, "setConstraintExpression.constraint");
+    const previous = constraint.terms;
+    this.applyExpression(constraint, expression);
+    if (!constraint.enabled && constraint.group === undefined) {
+      return;
+    }
+    this.retryConflictsWith(constraint);
+    const { terms } = constraint;
+    if (
+      terms.length !== previous.length ||
+      terms.some(({ variable }, i) => variable !== previous[i].variable)
+    ) {
+      this.invalidate(constraint);
+      return;
+    }
+    this.plan?.invalidateConstraint(constraint);
+    this.requireSolving();
+  }
+
+  /** @throws If the constraint does not exist */
+  public setConstraintRelation(constraint: ConstraintDescription, relation: UIRelation): void {
+    this.assertConstraint(constraint, "setConstraintRelation.constraint");
+    if (constraint.relation !== relation) {
+      constraint.relation = relation;
+      this.retryConflictsWith(constraint);
+      if (constraint.active) {
+        this.reweigh(constraint);
+      }
+    }
+  }
+
+  /** @throws If the constraint does not exist */
+  public setConstraintPriority(constraint: ConstraintDescription, priority: UIPriority): void {
+    this.assertConstraint(constraint, "setConstraintPriority.constraint");
+    if (constraint.priority !== priority) {
+      constraint.priority = priority;
+      this.retryConflictsWith(constraint);
+      if (constraint.active) {
+        this.reweigh(constraint);
+      }
+    }
+  }
+
+  /** @throws If the constraint does not exist */
+  public setConstraintEnabled(constraint: ConstraintDescription, enabled: boolean): void {
+    this.assertConstraint(constraint, "setConstraintEnabled.constraint");
+    if (constraint.enabled !== enabled) {
+      constraint.enabled = enabled;
+      this.retryConflictsWith(constraint);
+      constraint.active = enabled;
+      this.reweigh(constraint);
+    }
+  }
+
+  private assertVariable(variable: UISolverVariable, subject: string): void {
+    if (!this.variables.has(variable)) {
+      throw new Error(
+        `UISolverWrapper.${subject}: the variable does not exist in the layer; its element may be destroyed or belong to another layer`,
+      );
+    }
+  }
+
+  private assertConstraint(constraint: ConstraintDescription, subject: string): void {
+    if (!this.constraints.has(constraint)) {
+      throw new Error(
+        `UISolverWrapper.${subject}: the constraint does not exist in the layer; it may be destroyed`,
+      );
+    }
   }
 
   /** @throws If a variable of the expression does not exist */
-  private convertExpression(expression: UIExpression): Expression {
-    return new Expression(
-      ...expression.prepareTerms().map(([variableIndex, coefficient]): [number, Variable] => {
-        const description = this.variables.get(variableIndex);
-        if (description === undefined) {
-          throw new Error(
-            `UISolverWrapper.convertExpression.expression: variable ${variableIndex} does not exist; its element may be destroyed`,
-          );
-        }
-        return [coefficient, description.variable];
-      }),
-      expression.constant,
-    );
+  private applyExpression(constraint: ConstraintDescription, expression: UIExpression): void {
+    const variables: UISolverVariable[] = [];
+    const terms: ConstraintTerm[] = [];
+    for (const [variable, coefficient] of expression.terms) {
+      this.assertVariable(variable, "applyExpression.expression");
+      variables.push(variable);
+      if (Math.abs(coefficient) > SOLVER_EPSILON) {
+        terms.push({ variable, coefficient });
+      }
+    }
+    for (const variable of constraint.variables) {
+      if (!variables.includes(variable)) {
+        variable.constraints.delete(constraint);
+      }
+    }
+    for (const variable of variables) {
+      variable.constraints.add(constraint);
+    }
+    constraint.variables = variables;
+    constraint.terms = terms;
+    constraint.constant = expression.constant;
   }
 
-  /**
-   * Brings the solver up to date. Rebuilds it when it was dropped, or when rejected constraints
-   * exist and the structure changed since the last rebuild, so that they are tried again. Then
-   * recalculates the variables.
-   */
-  private ensureSolved(): void {
-    if (
-      this.solver === undefined ||
-      (this.rejectedConstraints.size > 0 && this.rebuiltStructureVersion !== this.structureVersion)
-    ) {
-      this.solver = undefined;
-      this.rebuildSolver();
+  /** @param planned Whether the plan already follows the change of the constraint */
+  private invalidate(constraint: ConstraintDescription, planned = false): void {
+    if (this.plan !== undefined && !planned) {
+      this.changed.add(constraint);
+      if (this.changed.size * REPLAN_SHARE > this.constraints.size) {
+        this.plan = undefined;
+      }
     }
+    this.requireSolving();
+  }
 
-    if (this.recalculationRequired) {
-      this.solver?.updateVariables();
-      this.recalculationRequired = false;
+  /** Applies a new priority, relation or enabled state of the constraint */
+  private reweigh(constraint: ConstraintDescription): void {
+    this.invalidate(constraint, this.plan?.reweigh(constraint));
+  }
+
+  /** Applies again the rejected constraints a change of the given one can let in, itself included */
+  private retryConflictsWith(changed: ConstraintDescription): void {
+    for (const constraint of this.rejected) {
+      if (constraint === changed || constraint.conflict?.includes(changed) === true) {
+        this.retry(constraint);
+      }
     }
   }
 
-  /**
-   * The solver is normally dropped because kiwi rejected a constraint, and that constraint is
-   * still registered here. Each constraint kiwi refuses on replay is recorded as rejected and
-   * skipped, and the rest are added in order of creation. The fresh solver is published once the
-   * replay is complete, then the newly rejected constraints are reported.
-   */
-  private rebuildSolver(): void {
-    if (this.solver) {
-      throw new Error("UISolverWrapper.rebuildSolver: solver already exists");
-    }
+  /** Applies a rejected constraint again */
+  private retry(constraint: ConstraintDescription): void {
+    this.rejected.delete(constraint);
+    constraint.conflict = undefined;
+    constraint.active = constraint.enabled;
+    this.reweigh(constraint);
+  }
 
-    const solver = new Solver();
+  /** Leaves out the latest of required constraints that conflict */
+  private reject(conflict: readonly ConstraintDescription[]): void {
+    const latest = conflict.reduce((a, b) => (b.index > a.index ? b : a));
+    this.retryConflictsWith(latest);
+    latest.active = false;
+    latest.conflict = conflict.filter((constraint) => constraint !== latest);
+    this.rejected.add(latest);
+    this.reweigh(latest);
+  }
 
-    for (const description of this.variables.values()) {
-      if (description.constraint) {
-        solver.addConstraint(description.constraint);
-      } else {
-        solver.addEditVariable(description.variable, convertPriority(description.priority));
-        solver.suggestValue(description.variable, description.value);
-      }
-    }
-
-    const newlyRejected: UIConstraint[] = [];
-    for (const [index, description] of this.constraints) {
-      if (!description.enabled) {
-        this.rejectedConstraints.delete(index);
-        continue;
-      }
-      try {
-        solver.addConstraint(description.constraint);
-        this.rejectedConstraints.delete(index);
-      } catch {
-        if (!this.rejectedConstraints.has(index)) {
-          this.rejectedConstraints.add(index);
-          newlyRejected.push(description.owner);
-        }
-      }
-    }
-
-    this.solver = solver;
+  /** Has the layout solved on the next read */
+  private requireSolving(): void {
     this.recalculationRequired = true;
     this.versionInternal++;
-    this.rebuiltStructureVersion = this.structureVersion;
+  }
 
-    if (newlyRejected.length > 0) {
-      this.onConstraintsRejected(newlyRejected);
+  /** Solves the layout if anything changed, leaving out the constraints that conflict */
+  private ensureSolved(): void {
+    if (!this.recalculationRequired) {
+      return;
     }
+    for (let conflict = this.solve(); conflict !== undefined; conflict = this.solve()) {
+      this.reject(conflict);
+    }
+    this.recalculationRequired = false;
+    this.reportRejected();
+  }
+
+  /** Reports the constraints rejected since the last report */
+  private reportRejected(): void {
+    const { reported } = this;
+    if (this.rejected.size === 0 && reported.size === 0) {
+      return;
+    }
+    this.reported = new Set(this.rejected);
+    const conflicts = [...this.rejected]
+      .filter((constraint) => !reported.has(constraint))
+      .sort((a, b) => a.index - b.index)
+      .map(({ owner, conflict = [] }) => ({
+        constraint: owner,
+        opponents: conflict.map((opponent) => opponent.owner),
+      }));
+    if (conflicts.length > 0) {
+      this.onConstraintsRejected(conflicts);
+    }
+  }
+
+  /** @returns Required constraints that conflict, if any */
+  private solve(): ConstraintDescription[] | undefined {
+    if (this.plan === undefined) {
+      this.changed.clear();
+      this.plan = new UISolverPlan(this.variables, this.constraints);
+    } else if (this.changed.size > 0) {
+      this.plan.update(this.changed);
+      this.changed.clear();
+    }
+    return this.plan.solve();
   }
 }

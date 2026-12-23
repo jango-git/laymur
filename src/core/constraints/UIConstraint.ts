@@ -17,7 +17,6 @@ export abstract class UIConstraint {
   ) {
     this.solverWrapper = this.layer.solverWrapper;
     this.name = name ?? "";
-    this.layer.addConstraint(this);
   }
 
   /**
@@ -38,6 +37,12 @@ export abstract class UIConstraint {
     this.layer.removeConstraint(this);
   }
 
+  /**
+   * Follows the orientation of the layer, which calls it before its signals
+   * @internal
+   */
+  public updateOrientation(): void {}
+
   /** Frees what the subclass holds. Called once, before the constraint leaves its layer. */
   protected destroyInternal(): void {}
 
@@ -48,7 +53,4 @@ export abstract class UIConstraint {
   protected assertNotDestroyed(subject: string): void {
     assertNotDestroyed(this, "constraint", subject);
   }
-
-  /** Whether the constraint refers to the solver variable with the given index */
-  public abstract isUsingVariable(index: number): boolean;
 }

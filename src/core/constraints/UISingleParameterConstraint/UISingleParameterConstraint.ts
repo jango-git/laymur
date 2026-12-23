@@ -1,29 +1,33 @@
 import type { UILayer } from "../../layers/UILayer/UILayer.js";
 import { assertNotDestroyed } from "../../miscellaneous/asserts.js";
+import type { UIExpression } from "../../miscellaneous/UIExpression.js";
 import type { UIOrientation } from "../../miscellaneous/UIOrientation.js";
 import { isOrientationIncluded, resolveOrientation } from "../../miscellaneous/UIOrientation.js";
 import type { UIPriority } from "../../miscellaneous/UIPriority.js";
 import { resolvePriority } from "../../miscellaneous/UIPriority.js";
 import type { UIRelation } from "../../miscellaneous/UIRelation.js";
 import { resolveRelation } from "../../miscellaneous/UIRelation.js";
+import type { ConstraintDescription } from "../../wrappers/UISolverWrapper/UISolverWrapper.Internal.js";
 import { UIConstraint } from "../UIConstraint.js";
 import type { UISingleParameterConstraintOptions } from "./UISingleParameterConstraint.Internal.js";
 
-/** Base class for constraints with priority, relation, and orientation */
+/**
+ * Base class for constraints with priority, relation, and orientation. A subclass gives its
+ * expression by `buildExpression` and calls `create` at the end of its constructor.
+ */
 export abstract class UISingleParameterConstraint extends UIConstraint {
   private priorityInternal: UIPriority;
   private relationInternal: UIRelation;
   private orientationInternal: UIOrientation;
 
-  /** Solver handle of the constraint */
-  protected abstract readonly constraint: number;
+  /** Constraint of the solver, set by `create` */
+  private constraint!: ConstraintDescription;
 
   constructor(layer: UILayer, options?: Partial<UISingleParameterConstraintOptions>) {
     super(layer, options?.name);
     this.priorityInternal = resolvePriority(options?.priority);
     this.relationInternal = resolveRelation(options?.relation);
     this.orientationInternal = resolveOrientation(options?.orientation);
-    this.layer.signalOrientationChanged.on(this.onOrientationChange);
   }
 
   public get priority(): UIPriority {
@@ -73,20 +77,36 @@ export abstract class UISingleParameterConstraint extends UIConstraint {
     assertNotDestroyed(this, "constraint", "UISingleParameterConstraint.orientation");
     if (value !== this.orientationInternal) {
       this.orientationInternal = value;
-      this.onOrientationChange();
+      this.updateOrientation();
     }
   }
 
-  public isUsingVariable(index: number): boolean {
-    return !this.destroyed && this.solverWrapper.isConstraintUsingVariable(this.constraint, index);
+  /** @internal */
+  public override updateOrientation(): void {
+    this.solverWrapper.setConstraintEnabled(this.constraint, this.enabled);
+  }
+
+  /** Adds the constraint to the solver and to its layer, once the subclass can build its expression */
+  protected create(): void {
+    this.constraint = this.solverWrapper.createConstraint(
+      this.buildExpression(),
+      this.relation,
+      this.priority,
+      this.enabled,
+      this,
+    );
+    this.layer.addConstraint(this);
+  }
+
+  /** Brings the solver up to date with the expression after a change of the numbers in it */
+  protected applyExpression(): void {
+    this.solverWrapper.setConstraintExpression(this.constraint, this.buildExpression());
   }
 
   protected override destroyInternal(): void {
-    this.layer.signalOrientationChanged.off(this.onOrientationChange);
     this.solverWrapper.removeConstraint(this.constraint);
   }
 
-  private readonly onOrientationChange = (): void => {
-    this.solverWrapper.setConstraintEnabled(this.constraint, this.enabled);
-  };
+  /** Expression the relation holds against 0 */
+  protected abstract buildExpression(): UIExpression;
 }

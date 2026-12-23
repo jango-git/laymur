@@ -1,7 +1,7 @@
 import { assertNotDestroyed, assertValidNumber } from "../../miscellaneous/asserts.js";
 import type { UIPlaneElement, UIPointElement } from "../../miscellaneous/shared.js";
 import { UIExpression } from "../../miscellaneous/UIExpression.js";
-import { buildAnchorExpression, DEFAULT_ANCHOR } from "../constraintAnchors.js";
+import { addAnchor, DEFAULT_ANCHOR } from "../constraintAnchors.js";
 import { assertValidInterpolationConstraintArguments } from "../constraintAsserts.js";
 import { UISingleParameterConstraint } from "../UISingleParameterConstraint/UISingleParameterConstraint.js";
 import type { UIInterpolationConstraintOptions } from "./UIInterpolationConstraint.Internal.js";
@@ -12,8 +12,6 @@ import {
 
 /** Positions element C between A and B along one axis by the interpolation factor `t` */
 export abstract class UIInterpolationConstraint extends UISingleParameterConstraint {
-  protected override readonly constraint: number;
-
   private anchorAInternal: number;
   private anchorBInternal: number;
   private anchorCInternal: number;
@@ -52,14 +50,7 @@ export abstract class UIInterpolationConstraint extends UISingleParameterConstra
     this.anchorCInternal = options.anchorC ?? DEFAULT_ANCHOR;
     this.tInternal = options.t ?? DEFAULT_T;
 
-    this.constraint = this.solverWrapper.createConstraint(
-      this.buildLHS(),
-      new UIExpression(0),
-      this.relation,
-      this.priority,
-      this.enabled,
-      this,
-    );
+    this.create();
   }
 
   /** Interpolation factor (0 = A position, 1 = B position) */
@@ -87,7 +78,7 @@ export abstract class UIInterpolationConstraint extends UISingleParameterConstra
     assertValidNumber(value, "UIInterpolationConstraint.t");
     if (this.tInternal !== value) {
       this.tInternal = value;
-      this.solverWrapper.setConstraintLHS(this.constraint, this.buildLHS());
+      this.applyExpression();
     }
   }
 
@@ -96,7 +87,7 @@ export abstract class UIInterpolationConstraint extends UISingleParameterConstra
     assertValidNumber(value, "UIInterpolationConstraint.anchorA");
     if (this.anchorAInternal !== value) {
       this.anchorAInternal = value;
-      this.solverWrapper.setConstraintLHS(this.constraint, this.buildLHS());
+      this.applyExpression();
     }
   }
 
@@ -105,7 +96,7 @@ export abstract class UIInterpolationConstraint extends UISingleParameterConstra
     assertValidNumber(value, "UIInterpolationConstraint.anchorB");
     if (this.anchorBInternal !== value) {
       this.anchorBInternal = value;
-      this.solverWrapper.setConstraintLHS(this.constraint, this.buildLHS());
+      this.applyExpression();
     }
   }
 
@@ -114,19 +105,16 @@ export abstract class UIInterpolationConstraint extends UISingleParameterConstra
     assertValidNumber(value, "UIInterpolationConstraint.anchorC");
     if (this.anchorCInternal !== value) {
       this.anchorCInternal = value;
-      this.solverWrapper.setConstraintLHS(this.constraint, this.buildLHS());
+      this.applyExpression();
     }
   }
 
   /** C - A * (1 - t) - B * t, constrained against 0 */
-  private buildLHS(): UIExpression {
-    const aScaled = buildAnchorExpression(this.a, this.anchorAInternal, this.vertical).multiply(
-      1 - this.tInternal,
-    );
-    const bScaled = buildAnchorExpression(this.b, this.anchorBInternal, this.vertical).multiply(
-      this.tInternal,
-    );
-    const cExpression = buildAnchorExpression(this.c, this.anchorCInternal, this.vertical);
-    return UIExpression.minus(UIExpression.minus(cExpression, aScaled), bScaled);
+  protected override buildExpression(): UIExpression {
+    const expression = new UIExpression();
+    addAnchor(expression, this.c, this.anchorCInternal, this.vertical, 1);
+    addAnchor(expression, this.a, this.anchorAInternal, this.vertical, this.tInternal - 1);
+    addAnchor(expression, this.b, this.anchorBInternal, this.vertical, -this.tInternal);
+    return expression;
   }
 }

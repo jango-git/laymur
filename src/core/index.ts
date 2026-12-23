@@ -199,3 +199,4 @@ export { UIElementViewport } from "./miscellaneous/viewport/UIElementViewport.js
 export { UIViewport } from "./miscellaneous/viewport/UIViewport.js";
 export { UIWindowViewport } from "./miscellaneous/viewport/UIWindowViewport.js";
 export type { UISceneWrapperView } from "./wrappers/UISceneWrapper/UISceneWrapper.Internal.js";
+export type { UISolverVariable } from "./wrappers/UISolverWrapper/UISolverWrapper.Internal.js";

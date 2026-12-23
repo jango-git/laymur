@@ -1,6 +1,6 @@
 {
   "name": "laymur",
-  "version": "0.34.7",
+  "version": "0.35.0",
   "description": "Constraint-based UI library for Three.js mobile advertisements",
   "keywords": [
     "ui",
@@ -56,7 +56,6 @@
     "prepublishOnly": "npm run build && npm test"
   },
   "peerDependencies": {
-    "@lume/kiwi": "^0.4.4",
     "fast-simplex-noise": "^4.0.0",
     "ferrsign": "^0.0.6",
     "three": ">=0.157.0 <0.188.0"

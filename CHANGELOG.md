@@ -3,6 +3,48 @@
 Every notable change to laymur. Versions follow semver; while the major is 0, a minor release may
 break the API, and patch releases before 0.12.0 sometimes did too. Breaking changes are marked.
 
+## 0.35.0 - 2026-12-23
+
+### Removed
+
+- **Breaking:** `isUsingVariable` of the constraints.
+- **Breaking:** `hasVariable` and `setVariablePriority` of `solverWrapper`.
+
+### Changed
+
+- **Breaking:** `xVariable`, `yVariable`, `wVariable` and `hVariable` of elements and layers are
+  `UISolverVariable` objects instead of numbers. Code that only passes them to `UIExpression` stays
+  as it is.
+- **Breaking:** a subclass of `UISingleParameterConstraint` implements `buildExpression` and calls
+  `create` at the end of its constructor, instead of creating the constraint in `solverWrapper`.
+- The layout is solved by a solver of laymur's own. `@lume/kiwi` is no longer a peer dependency, so
+  remove it from the project unless something else uses it.
+- Layouts are built and resized several times faster. Changing a constraint, creating, destroying,
+  enabling or disabling one costs less too, in most layouts several times.
+- Destroying an element of a layer with many constraints, or the whole layer, takes several times
+  less time.
+- A change of the layout updates only the elements it moves. A `UITextureLayer` is not drawn again
+  when none of the drawn ones moved.
+- The report of a conflict names the constraints it comes from, not only the one that is not
+  applied. Changing a layout with a conflict left in it no longer takes many times longer.
+- Elements that the constraints leave free to stand in several equally good places may stand in
+  another of them. Add the missing constraints to fix their place.
+
+### Fixed
+
+- After a series of changes to constraints with inequalities or priorities, a required constraint
+  could stop holding without a report.
+- After a conflict of required constraints, a later constraint that conflicts with nothing could be
+  rejected too.
+- Handlers of `signalResized` and `signalOrientationChanged` could read a layout of the new size with
+  the constraints of the old orientation.
+- A `UICustomConstraint` with a variable of another layer could apply to some element of its own
+  layer instead. Now it throws.
+- `signalConstraintAdded` gave a constraint that was not ready, with `priority` undefined and
+  `applied` throwing.
+- Setting the mask of an element solved the layout at once. That slowed down building a layout with
+  several masks, and reported a conflict in a layout that was not finished yet.
+
 ## 0.34.7 - 2026-12-22
 
 ### Fixed

@@ -7,8 +7,6 @@ import type { UIHeightConstraintOptions } from "./UIHeightConstraint.Internal.js
 
 /** Fixes element height to constant value */
 export class UIHeightConstraint extends UISingleParameterConstraint {
-  protected override readonly constraint: number;
-
   private heightInternal: number;
 
   /**
@@ -25,14 +23,7 @@ export class UIHeightConstraint extends UISingleParameterConstraint {
     super(assertValidConstraintElement(element, "UIHeightConstraint.constructor"), options);
 
     this.heightInternal = options.height ?? element.height;
-    this.constraint = this.solverWrapper.createConstraint(
-      new UIExpression(0, [[this.element.hVariable, 1]]),
-      new UIExpression(this.heightInternal),
-      this.relation,
-      this.priority,
-      this.enabled,
-      this,
-    );
+    this.create();
   }
 
   /** Current height in world units */
@@ -45,7 +36,12 @@ export class UIHeightConstraint extends UISingleParameterConstraint {
     assertValidPositiveNumber(value, "UIHeightConstraint.height");
     if (this.heightInternal !== value) {
       this.heightInternal = value;
-      this.solverWrapper.setConstraintRHS(this.constraint, new UIExpression(value));
+      this.applyExpression();
     }
+  }
+
+  /** Size of the element minus the held one */
+  protected override buildExpression(): UIExpression {
+    return new UIExpression(-this.heightInternal).plus(this.element.hVariable, 1);
   }
 }

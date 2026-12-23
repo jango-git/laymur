@@ -19,6 +19,7 @@ import { UIPriority } from "../../miscellaneous/UIPriority.js";
 import type { UIInputWrapperView } from "../../wrappers/UIInputWrapper/UIInputWrapper.Internal.js";
 import { UIDrawOrder } from "../../wrappers/UIOrderWrapper/UIDrawOrder.js";
 import type { UIOrderWrapperView } from "../../wrappers/UIOrderWrapper/UIOrderWrapper.Internal.js";
+import type { UISolverVariable } from "../../wrappers/UISolverWrapper/UISolverWrapper.Internal.js";
 import { UIAnchor } from "../UIAnchor/UIAnchor.js";
 import type { UIDummyOptions, UIDummyPointerState, UIInputEventData } from "./UIDummy.Internal.js";
 import {
@@ -36,10 +37,10 @@ export class UIDummy extends UIAnchor implements UIPlaneElement {
   public interactionArea: UIArea;
 
   /** Solver variable for width */
-  public readonly wVariable: number;
+  public readonly wVariable: UISolverVariable;
 
   /** Solver variable for height */
-  public readonly hVariable: number;
+  public readonly hVariable: UISolverVariable;
 
   protected modeInternal: UIMode;
   protected readonly inputWrapper: UIInputWrapperView;
@@ -330,7 +331,7 @@ export class UIDummy extends UIAnchor implements UIPlaneElement {
     return undefined;
   }
 
-  protected override getSolverVariables(): number[] {
+  protected override getSolverVariables(): UISolverVariable[] {
     return [...super.getSolverVariables(), this.wVariable, this.hVariable];
   }
 

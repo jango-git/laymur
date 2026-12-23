@@ -1,7 +1,7 @@
 import type { UILayer } from "../layers/UILayer/UILayer.js";
 import { assertNotDestroyed } from "../miscellaneous/asserts.js";
-import type { UIExpression } from "../miscellaneous/UIExpression.js";
-import { assertValidConstraintExpressions } from "./constraintAsserts.js";
+import { UIExpression } from "../miscellaneous/UIExpression.js";
+import { assertValidConstraintLayer } from "./constraintAsserts.js";
 import type { UISingleParameterConstraintOptions } from "./UISingleParameterConstraint/UISingleParameterConstraint.Internal.js";
 import { UISingleParameterConstraint } from "./UISingleParameterConstraint/UISingleParameterConstraint.js";
 
@@ -10,33 +10,25 @@ import { UISingleParameterConstraint } from "./UISingleParameterConstraint/UISin
  * expressions, so later changes to them take effect only through `setLHS` and `setRHS`.
  */
 export class UICustomConstraint extends UISingleParameterConstraint {
-  protected override readonly constraint: number;
   private lhsInternal: UIExpression;
   private rhsInternal: UIExpression;
 
-  /** @param layer Layer whose solver variables the expressions use */
+  /**
+   * @param layer Layer whose solver variables the expressions use
+   * @throws If an expression uses a variable the layer does not have
+   */
   constructor(
     layer: UILayer,
     lhs: UIExpression,
     rhs: UIExpression,
     options: Partial<UISingleParameterConstraintOptions> = {},
   ) {
-    super(
-      assertValidConstraintExpressions(layer, [lhs, rhs], "UICustomConstraint.constructor"),
-      options,
-    );
+    super(assertValidConstraintLayer(layer, "UICustomConstraint.constructor"), options);
 
-    this.lhsInternal = lhs;
-    this.rhsInternal = rhs;
+    this.lhsInternal = lhs.clone();
+    this.rhsInternal = rhs.clone();
 
-    this.constraint = this.solverWrapper.createConstraint(
-      this.lhsInternal,
-      this.rhsInternal,
-      this.relation,
-      this.priority,
-      this.enabled,
-      this,
-    );
+    this.create();
   }
 
   /** Left-hand side expression */
@@ -51,13 +43,18 @@ export class UICustomConstraint extends UISingleParameterConstraint {
 
   public setLHS(value: UIExpression): void {
     assertNotDestroyed(this, "constraint", "UICustomConstraint.setLHS");
-    this.lhsInternal = value;
-    this.solverWrapper.setConstraintLHS(this.constraint, this.lhsInternal);
+    this.lhsInternal = value.clone();
+    this.applyExpression();
   }
 
   public setRHS(value: UIExpression): void {
     assertNotDestroyed(this, "constraint", "UICustomConstraint.setRHS");
-    this.rhsInternal = value;
-    this.solverWrapper.setConstraintRHS(this.constraint, this.rhsInternal);
+    this.rhsInternal = value.clone();
+    this.applyExpression();
+  }
+
+  /** Left-hand side minus right-hand side, constrained against 0 */
+  protected override buildExpression(): UIExpression {
+    return UIExpression.minus(this.lhsInternal, this.rhsInternal);
   }
 }

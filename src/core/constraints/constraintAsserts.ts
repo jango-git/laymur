@@ -2,7 +2,6 @@ import { UILayer } from "../layers/UILayer/UILayer.js";
 import { EPSILON } from "../miscellaneous/math.js";
 import type { UILayerElement } from "../miscellaneous/shared.js";
 import { isUILayerElement } from "../miscellaneous/shared.js";
-import type { UIExpression } from "../miscellaneous/UIExpression.js";
 
 /**
  * Returns the layer of A and B. Outside production builds, throws if A or B is destroyed, is
@@ -151,24 +150,12 @@ export function assertValidConstraintElement(element: UILayerElement, subject: s
 }
 
 /**
- * Returns the layer. Outside production builds, throws if the layer is destroyed or the
- * expressions refer to a variable that does not exist in it.
+ * Returns the layer. Outside production builds, throws if it is destroyed.
  * @param subject Constraint name for error messages
  */
-export function assertValidConstraintExpressions(
-  layer: UILayer,
-  expressions: UIExpression[],
-  subject: string,
-): UILayer {
+export function assertValidConstraintLayer(layer: UILayer, subject: string): UILayer {
   if (process.env.NODE_ENV !== "production") {
     assertNotDestroyed(layer, "layer", subject);
-    for (const expression of expressions) {
-      for (const [variableIndex] of expression.prepareTerms()) {
-        if (!layer.solverWrapper.hasVariable(variableIndex)) {
-          throw new Error(`${subject}: variable ${variableIndex} does not exist`);
-        }
-      }
-    }
   }
   return layer;
 }

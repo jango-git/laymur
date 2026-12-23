@@ -1,5 +1,3 @@
-import { Operator } from "@lume/kiwi";
-
 /** Relational operators for constraints */
 export enum UIRelation {
   /** Equality: LHS = RHS */
@@ -8,19 +6,6 @@ export enum UIRelation {
   LESS_THAN = 1,
   /** Greater than or equal: LHS >= RHS */
   GREATER_THAN = 2,
-}
-
-export function convertRelation(relation: UIRelation): Operator {
-  switch (relation) {
-    case UIRelation.EQUAL:
-      return Operator.Eq;
-    case UIRelation.LESS_THAN:
-      return Operator.Le;
-    case UIRelation.GREATER_THAN:
-      return Operator.Ge;
-    default:
-      throw new Error(`convertRelation.relation: invalid relation ${String(relation)}`);
-  }
 }
 
 /** EQUAL when undefined */

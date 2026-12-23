@@ -7,8 +7,6 @@ import type { UIWidthConstraintOptions } from "./UIWidthConstraint.Internal.js";
 
 /** Fixes element width to constant value */
 export class UIWidthConstraint extends UISingleParameterConstraint {
-  protected override readonly constraint: number;
-
   private widthInternal: number;
 
   /**
@@ -25,14 +23,7 @@ export class UIWidthConstraint extends UISingleParameterConstraint {
     super(assertValidConstraintElement(element, "UIWidthConstraint.constructor"), options);
 
     this.widthInternal = options.width ?? element.width;
-    this.constraint = this.solverWrapper.createConstraint(
-      new UIExpression(0, [[this.element.wVariable, 1]]),
-      new UIExpression(this.widthInternal),
-      this.relation,
-      this.priority,
-      this.enabled,
-      this,
-    );
+    this.create();
   }
 
   /** Current width in world units */
@@ -45,7 +36,12 @@ export class UIWidthConstraint extends UISingleParameterConstraint {
     assertValidPositiveNumber(value, "UIWidthConstraint.width");
     if (this.widthInternal !== value) {
       this.widthInternal = value;
-      this.solverWrapper.setConstraintRHS(this.constraint, new UIExpression(value));
+      this.applyExpression();
     }
+  }
+
+  /** Size of the element minus the held one */
+  protected override buildExpression(): UIExpression {
+    return new UIExpression(-this.widthInternal).plus(this.element.wVariable, 1);
   }
 }

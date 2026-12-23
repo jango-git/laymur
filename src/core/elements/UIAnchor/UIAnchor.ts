@@ -2,6 +2,7 @@ import type { UILayer } from "../../layers/UILayer/UILayer.js";
 import { assertNotDestroyed, assertValidNumber } from "../../miscellaneous/asserts.js";
 import type { UILayerElement, UIPointElement } from "../../miscellaneous/shared.js";
 import { UIPriority } from "../../miscellaneous/UIPriority.js";
+import type { UISolverVariable } from "../../wrappers/UISolverWrapper/UISolverWrapper.Internal.js";
 import type { UISolverWrapperView } from "../../wrappers/UISolverWrapper/UISolverWrapper.Internal.js";
 import type { UIAnchorOptions } from "./UIAnchor.Internal.js";
 import { ANCHOR_DEFAULT_NAME, ANCHOR_DEFAULT_X, ANCHOR_DEFAULT_Y } from "./UIAnchor.Internal.js";
@@ -12,10 +13,10 @@ export class UIAnchor implements UILayerElement, UIPointElement {
   public name: string;
 
   /** Solver variable for x coordinate */
-  public readonly xVariable: number;
+  public readonly xVariable: UISolverVariable;
 
   /** Solver variable for y coordinate */
-  public readonly yVariable: number;
+  public readonly yVariable: UISolverVariable;
 
   protected readonly solverWrapper: UISolverWrapperView;
 
@@ -83,7 +84,7 @@ export class UIAnchor implements UILayerElement, UIPointElement {
   }
 
   /** Solver variables of the element. Constraints that use any of them are destroyed with it. */
-  protected getSolverVariables(): number[] {
+  protected getSolverVariables(): UISolverVariable[] {
     return [this.xVariable, this.yVariable];
   }
 

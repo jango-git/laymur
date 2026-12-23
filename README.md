@@ -31,7 +31,6 @@ npm install laymur
 | Peer dependency      | Version            | Needed for              |
 | -------------------- | ------------------ | ----------------------- |
 | `three`              | >=0.157.0 <0.188.0 | everything              |
-| `@lume/kiwi`         | ^0.4.4             | everything              |
 | `ferrsign`           | ^0.0.6             | everything              |
 | `fast-simplex-noise` | ^4.0.0             | `laymur/particles` only |
 
@@ -422,7 +421,8 @@ new UIHorizontalProportionConstraint(layer, logo, {
 ### Priorities
 
 `UIPriority.P0`, the default, is required. `P1` to `P7` are preferences from the strongest to the
-weakest, and a stronger one wins over any number of weaker ones.
+weakest, each weighing 10 or 100 times as much as the next. Weaker preferences against the same
+stronger one add up, so eleven `P7` win over one `P6`.
 
 - The size an element is created with is a `P6` preference, and its position a `P7` preference,
   so a constraint at `P5` or above overrides them.
