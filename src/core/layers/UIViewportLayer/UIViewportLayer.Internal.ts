@@ -1,3 +1,4 @@
+import type { UIInsetsConfig } from "../../miscellaneous/insets/UIInsets.Internal.js";
 import type { UIResizePolicy } from "../../miscellaneous/resize-policy/UIResizePolicy.js";
 import { UIResizePolicyNone } from "../../miscellaneous/resize-policy/UIResizePolicyNone.js";
 import type { UIColorOutput } from "../../miscellaneous/UIColorOutput.js";
@@ -19,6 +20,11 @@ export interface UIViewportLayerOptions extends Omit<UILayerOptions, "width" | "
   colorOutput: UIColorOutput;
   /** Whether the layer takes the pointer events of the page, see `UIViewportLayer.pageInput` */
   pageInput: boolean;
+  /** Whether the safe area leaves out the cutouts, see `UIViewportLayer.avoidCutouts` */
+  avoidCutouts: boolean;
+  /** Initial least insets of the safe area, see `UIViewportLayer.minimumInsets` */
+  minimumInsets: UIInsetsConfig;
 }
 
 export const VIEWPORT_LAYER_DEFAULT_RESIZE_POLICY = new UIResizePolicyNone();
+export const VIEWPORT_LAYER_DEFAULT_AVOID_CUTOUTS = false;

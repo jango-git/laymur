@@ -22,8 +22,8 @@ export abstract class UIResizePolicy {
 
   /**
    * Scale from screen pixels to world units. The layer is the viewport size times this value.
-   * @param width Viewport width in pixels
-   * @param height Viewport height in pixels
+   * @param width Width of the safe area of the layer in pixels, by default of the whole viewport
+   * @param height Height of the safe area of the layer in pixels, by default of the whole viewport
    * @param orientation Orientation of the layer at this size
    * @returns World units per pixel
    */

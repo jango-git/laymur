@@ -7,7 +7,7 @@ import type {
   UIVerticalInterpolationConstraint,
   UIWidthConstraint,
 } from "../core/index.js";
-import { UILayer } from "../core/index.js";
+import { UIAnchor } from "../core/index.js";
 import { isUIPlaneElement } from "../core/miscellaneous/shared.js";
 import type { DebugColor } from "./UIDebugBuffer.js";
 import type { UIDebugOverlay } from "./UIDebugOverlay.js";
@@ -19,10 +19,15 @@ const MARKER_SIZE = 12;
 /** Distance of a label from the line it belongs to, in layer units */
 const LABEL_OFFSET = 20;
 
-/** Element or layer a constraint refers to */
+/** Element, layer or safe area a constraint refers to */
 interface AxisElement {
   x: number;
   y: number;
+}
+
+/** Whether the constraint refers to the layer or its safe area rather than to an element */
+function isLayerArea(element: AxisElement): boolean {
+  return !(element instanceof UIAnchor);
 }
 
 function anchorX(element: AxisElement, anchor: number): number {
@@ -97,7 +102,7 @@ export function drawHorizontalDistance(
   const toX = anchorX(b, constraint.anchorB);
   const fromY = centerY(a);
   const toY = centerY(b);
-  const y = a instanceof UILayer ? toY : b instanceof UILayer ? fromY : (fromY + toY) / 2;
+  const y = isLayerArea(a) ? toY : isLayerArea(b) ? fromY : (fromY + toY) / 2;
   overlay.lines.add(fromX, y, 0, toX, y, 0, color);
   overlay.lines.add(fromX, y - TICK_SIZE, 0, fromX, y + TICK_SIZE, 0, color);
   overlay.lines.add(toX, y - TICK_SIZE, 0, toX, y + TICK_SIZE, 0, color);
@@ -121,7 +126,7 @@ export function drawVerticalDistance(
   const toY = anchorY(b, constraint.anchorB);
   const fromX = centerX(a);
   const toX = centerX(b);
-  const x = a instanceof UILayer ? toX : b instanceof UILayer ? fromX : (fromX + toX) / 2;
+  const x = isLayerArea(a) ? toX : isLayerArea(b) ? fromX : (fromX + toX) / 2;
   overlay.lines.add(x, fromY, 0, x, toY, 0, color);
   overlay.lines.add(x - TICK_SIZE, fromY, 0, x + TICK_SIZE, fromY, 0, color);
   overlay.lines.add(x - TICK_SIZE, toY, 0, x + TICK_SIZE, toY, 0, color);

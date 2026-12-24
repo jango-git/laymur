@@ -1,9 +1,11 @@
 import type { Camera, Vector2, WebGLRenderer } from "three";
 import { MathUtils, Ray, Vector3 } from "three";
 
+import { UIInsets } from "../../miscellaneous/insets/UIInsets.js";
 import type { Vector2Like } from "../../miscellaneous/math.js";
 import type { UIResizePolicy } from "../../miscellaneous/resize-policy/UIResizePolicy.js";
 import { UIPagePointerInput } from "../../miscellaneous/UIPagePointerInput.js";
+import type { UIViewportInsets } from "../../miscellaneous/viewport/UIViewport.Internal.js";
 import type { UIViewport } from "../../miscellaneous/viewport/UIViewport.js";
 import { UIWindowViewport } from "../../miscellaneous/viewport/UIWindowViewport.js";
 import {
@@ -12,8 +14,12 @@ import {
 } from "../UILayer/UILayer.Internal.js";
 import { UILayer } from "../UILayer/UILayer.js";
 import { UICanvasOutput } from "../UILayerOutput/UICanvasOutput.js";
+import { calculateSafeRectangle, UISafeArea } from "./UISafeArea.js";
 import type { UIViewportLayerOptions } from "./UIViewportLayer.Internal.js";
-import { VIEWPORT_LAYER_DEFAULT_RESIZE_POLICY } from "./UIViewportLayer.Internal.js";
+import {
+  VIEWPORT_LAYER_DEFAULT_AVOID_CUTOUTS,
+  VIEWPORT_LAYER_DEFAULT_RESIZE_POLICY,
+} from "./UIViewportLayer.Internal.js";
 
 const TEMP_POSITION = { x: 0, y: 0 };
 const TEMP_RAY_NEAR = new Vector3();
@@ -25,6 +31,18 @@ const TEMP_RAY_FAR = new Vector3();
  * to the viewport, while {@link pageInput} is on.
  */
 export class UIViewportLayer extends UILayer {
+  /**
+   * Part of the layer left after {@link minimumInsets} and, with {@link avoidCutouts} on, the
+   * cutouts of the device. The whole layer by default. Constraints take it as they take the
+   * layer. The resize policy and the orientation follow its size.
+   */
+  public readonly safeArea: UISafeArea;
+  /**
+   * Least insets of the safe area, in CSS pixels. Each side of the safe area takes the larger of
+   * this one and the cutout. A change applies on the next render.
+   */
+  public readonly minimumInsets: UIInsets;
+
   private readonly viewportInternal: UIViewport;
   private readonly ownsViewport: boolean;
   /** Listener of the page while {@link pageInput} is on */
@@ -32,8 +50,12 @@ export class UIViewportLayer extends UILayer {
   private resizePolicyInternal: UIResizePolicy;
   /** Policy version the layer was last sized by. -1 forces a resize. */
   private appliedPolicyVersion: number;
+  /** Version of the least insets the layer was last sized by */
+  private appliedInsetsVersion: number;
   /** World units per viewport pixel the layer was last sized by */
   private appliedScale: number;
+  /** Insets of the viewport the layer was last sized by, null while {@link avoidCutouts} is off */
+  private appliedCutouts: UIViewportInsets | null;
 
   constructor(options?: Partial<UIViewportLayerOptions>) {
     const resizePolicy = options?.resizePolicy ?? VIEWPORT_LAYER_DEFAULT_RESIZE_POLICY;
@@ -47,17 +69,17 @@ export class UIViewportLayer extends UILayer {
      * once the viewport gets one.
      */
     const hasSize = viewport.width > 0 && viewport.height > 0;
+    const minimumInsets = new UIInsets(options?.minimumInsets);
+    const avoidCutouts = options?.avoidCutouts ?? VIEWPORT_LAYER_DEFAULT_AVOID_CUTOUTS;
+    const cutouts = avoidCutouts ? viewport.insets : null;
+    const safe = calculateSafeRectangle(viewport.width, viewport.height, minimumInsets, cutouts);
     const orientation = hasSize
-      ? calculateLayerOrientation(
-          viewport.width,
-          viewport.height,
-          options?.squareAspectRange ?? null,
-        )
+      ? calculateLayerOrientation(safe.width, safe.height, options?.squareAspectRange ?? null)
       : undefined;
     const scale =
       orientation === undefined
         ? 1
-        : resizePolicy.calculateScale(viewport.width, viewport.height, orientation);
+        : resizePolicy.calculateScale(safe.width, safe.height, orientation);
 
     super(
       {
@@ -70,12 +92,22 @@ export class UIViewportLayer extends UILayer {
       },
     );
 
+    this.safeArea = new UISafeArea(this);
+    if (hasSize) {
+      this.safeArea.place(safe, scale);
+    }
+    this.minimumInsets = minimumInsets;
+    this.appliedInsetsVersion = minimumInsets.version;
     this.viewportInternal = viewport;
     this.ownsViewport = options?.viewport === undefined;
     this.resizePolicyInternal = resizePolicy;
     this.appliedPolicyVersion = hasSize ? resizePolicy.version : -1;
     this.appliedScale = scale;
     viewport.signalResized.on(this.onResize);
+    this.appliedCutouts = cutouts;
+    if (avoidCutouts) {
+      viewport.signalInsetsChanged.on(this.onInsetsChange);
+    }
     this.pageInput = options?.pageInput ?? true;
   }
 
@@ -97,6 +129,29 @@ export class UIViewportLayer extends UILayer {
    */
   public get pageInput(): boolean {
     return this.pagePointerInput !== null;
+  }
+
+  /**
+   * Whether the safe area leaves out the cutouts, rounded corners and system bars of the device,
+   * as the browser reports them. On iOS it reports them only to a page with `viewport-fit=cover`
+   * in its viewport meta tag. A change applies on the next render.
+   */
+  public get avoidCutouts(): boolean {
+    return this.appliedCutouts !== null;
+  }
+
+  public set avoidCutouts(value: boolean) {
+    if (value === this.avoidCutouts || this.destroyed) {
+      return;
+    }
+    if (value) {
+      this.appliedCutouts = this.viewportInternal.insets;
+      this.viewportInternal.signalInsetsChanged.on(this.onInsetsChange);
+    } else {
+      this.appliedCutouts = null;
+      this.viewportInternal.signalInsetsChanged.off(this.onInsetsChange);
+    }
+    this.appliedInsetsVersion = -1;
   }
 
   public set resizePolicy(value: UIResizePolicy) {
@@ -134,6 +189,9 @@ export class UIViewportLayer extends UILayer {
       return;
     }
     this.viewportInternal.signalResized.off(this.onResize);
+    if (this.avoidCutouts) {
+      this.viewportInternal.signalInsetsChanged.off(this.onInsetsChange);
+    }
     if (this.ownsViewport) {
       this.viewportInternal.destroy();
     }
@@ -192,9 +250,15 @@ export class UIViewportLayer extends UILayer {
     }
   }
 
-  /** Follows a changed resize policy, and the pixel ratio of the renderer */
+  /** Follows a changed resize policy and safe area, and the pixel ratio of the renderer */
   protected override prepareOutput(renderer: WebGLRenderer): void {
-    if (this.resizePolicy.version !== this.appliedPolicyVersion) {
+    if (this.avoidCutouts) {
+      this.viewportInternal.refresh();
+    }
+    if (
+      this.resizePolicy.version !== this.appliedPolicyVersion ||
+      this.minimumInsets.version !== this.appliedInsetsVersion
+    ) {
       this.onResize();
     }
     this.setPixelDensity(renderer.getPixelRatio() / this.appliedScale);
@@ -210,11 +274,24 @@ export class UIViewportLayer extends UILayer {
       this.cancelPointers();
       return;
     }
-    const orientation = this.calculateOrientation(width, height);
-    const scale = this.resizePolicy.calculateScale(width, height, orientation);
+    const cutouts = this.avoidCutouts ? this.viewportInternal.insets : null;
+    const safe = calculateSafeRectangle(width, height, this.minimumInsets, cutouts);
+    const orientation = this.calculateOrientation(safe.width, safe.height);
+    const scale = this.resizePolicy.calculateScale(safe.width, safe.height, orientation);
     this.appliedPolicyVersion = this.resizePolicy.version;
+    this.appliedInsetsVersion = this.minimumInsets.version;
+    this.appliedCutouts = cutouts;
     this.appliedScale = scale;
+    /* Before the resize, so that the handlers of its signals read the layout of the new area */
+    this.safeArea.place(safe, scale);
     this.resizeInternal(width * scale, height * scale, orientation);
+  };
+
+  /** Does nothing if the resize that came with the change has applied it already */
+  private readonly onInsetsChange = (): void => {
+    if (this.viewportInternal.insets !== this.appliedCutouts) {
+      this.onResize();
+    }
   };
 
   /**

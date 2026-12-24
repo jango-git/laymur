@@ -1,3 +1,4 @@
+import type { UIViewportInsets } from "./UIViewport.Internal.js";
 import { UIViewport } from "./UIViewport.js";
 
 /** The whole browser window */
@@ -25,11 +26,15 @@ export class UIWindowViewport extends UIViewport {
     return result;
   }
 
+  protected override calculateInsets(screen: UIViewportInsets): UIViewportInsets {
+    return screen;
+  }
+
   protected destroyInternal(): void {
     window.removeEventListener("resize", this.onResize);
   }
 
   private readonly onResize = (): void => {
-    this.signalResizedInternal.emit();
+    this.applyChanges(true);
   };
 }

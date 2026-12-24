@@ -1,15 +1,28 @@
+import type { UIViewportInsets } from "./UIViewport.Internal.js";
 import { UIViewport } from "./UIViewport.js";
+
+/**
+ * Part of an element covered by a strip along an edge of the window
+ * @param strip Thickness of the strip
+ * @param gap Distance from the edge of the window to the element, negative for an element
+ *   reaching beyond it
+ * @param size Size of the element across the strip
+ */
+function calculateCover(strip: number, gap: number, size: number): number {
+  return strip > 0 ? Math.min(Math.max(strip - gap, 0), size) : 0;
+}
 
 /**
  * An element of the page, usually the canvas of the renderer. For a canvas that does not fill
  * the window, such as an editor preview or a canvas with page margins. The size follows the
- * element's box as laid out, including CSS transforms.
+ * element's box as laid out, including CSS transforms. The insets are the parts of the screen
+ * insets over the element.
  */
 export class UIElementViewport extends UIViewport {
   private readonly elementInternal: Element;
   private readonly observer: ResizeObserver;
-  private widthInternal: number;
-  private heightInternal: number;
+  /** Box of the element as last read */
+  private rect: DOMRect;
 
   /**
    * @param element Element whose box the viewport follows
@@ -17,11 +30,7 @@ export class UIElementViewport extends UIViewport {
   constructor(element: Element) {
     super();
     this.elementInternal = element;
-
-    const rect = element.getBoundingClientRect();
-    this.widthInternal = rect.width;
-    this.heightInternal = rect.height;
-
+    this.rect = element.getBoundingClientRect();
     this.observer = new ResizeObserver(this.onResize);
     this.observer.observe(element);
   }
@@ -31,11 +40,17 @@ export class UIElementViewport extends UIViewport {
   }
 
   public get width(): number {
-    return this.widthInternal;
+    return this.rect.width;
   }
 
   public get height(): number {
-    return this.heightInternal;
+    return this.rect.height;
+  }
+
+  public override refresh(): void {
+    const last = this.rect;
+    this.rect = this.elementInternal.getBoundingClientRect();
+    this.applyChanges(this.rect.width !== last.width || this.rect.height !== last.height);
   }
 
   /**
@@ -47,11 +62,20 @@ export class UIElementViewport extends UIViewport {
     clientY: number,
     result: T,
   ): T {
-    const rect = this.elementInternal.getBoundingClientRect();
-    this.applySize(rect);
-    result.x = clientX - rect.left;
-    result.y = rect.bottom - clientY;
+    this.refresh();
+    result.x = clientX - this.rect.left;
+    result.y = this.rect.bottom - clientY;
     return result;
+  }
+
+  protected override calculateInsets(screen: UIViewportInsets): UIViewportInsets {
+    const { left, right, top, bottom, width, height } = this.rect;
+    return {
+      left: calculateCover(screen.left, left, width),
+      right: calculateCover(screen.right, window.innerWidth - right, width),
+      top: calculateCover(screen.top, top, height),
+      bottom: calculateCover(screen.bottom, window.innerHeight - bottom, height),
+    };
   }
 
   protected destroyInternal(): void {
@@ -59,14 +83,6 @@ export class UIElementViewport extends UIViewport {
   }
 
   private readonly onResize = (): void => {
-    this.applySize(this.elementInternal.getBoundingClientRect());
+    this.refresh();
   };
-
-  private applySize(rect: DOMRect): void {
-    if (rect.width !== this.widthInternal || rect.height !== this.heightInternal) {
-      this.widthInternal = rect.width;
-      this.heightInternal = rect.height;
-      this.signalResizedInternal.emit();
-    }
-  }
 }

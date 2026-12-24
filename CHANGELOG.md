@@ -3,6 +3,21 @@
 Every notable change to laymur. Versions follow semver; while the major is 0, a minor release may
 break the API, and patch releases before 0.12.0 sometimes did too. Breaking changes are marked.
 
+## 0.35.1 - 2026-12-24
+
+### Added
+
+- `safeArea` of `UIViewportLayer`, the part of the layer clear of its edges, to pass to constraints
+  in place of the layer. The `avoidCutouts` option leaves out the cutouts and system bars of the
+  device, and `minimumInsets` sets the least insets in CSS pixels. With insets the resize policy and
+  the orientation follow the safe area. On iOS the page needs `viewport-fit=cover` in its viewport
+  meta tag, otherwise the cutouts are reported as 0.
+- `insets` and `signalInsetsChanged` of `UIViewport`, the strips of the viewport covered by the
+  cutouts and system bars. A viewport class of your own reports none unless it overrides
+  `calculateInsets`.
+- `refresh` of `UIViewport`, to call after moving the element of a `UIElementViewport` without
+  resizing it. A layer with `avoidCutouts` does it on every render.
+
 ## 0.35.0 - 2026-12-23
 
 ### Removed

@@ -15,6 +15,7 @@
 
 - **Constraint layout** - elements are placed by linear relations to each other and to the screen, with priorities and inequalities, instead of a box model.
 - **Portrait, landscape and square in one layout** - each rule can be limited to orientations, and the layout switches as the screen turns.
+- **Safe area** - elements can be placed clear of notches, system bars and margins of your own, and the layout scales to the space left.
 - **Text effects** - gradient fills, stacked outlines, shadows and glows, redrawn at the screen resolution so text stays sharp at any size.
 - **Masks without draw call cost** - soft-edged shape and texture masks that keep masked elements batched.
 - **Three.js content inside the UI** - meshes and skeletons laid out as elements, and 3D scenes drawn into an element.
@@ -156,8 +157,8 @@ const layer = new UIViewportLayer({ viewport });
 ### Resize policies
 
 A resize policy turns the size of the viewport in pixels into the size of a `UIViewportLayer` in
-layer units. Constraints work in layer units, so the policy decides how much of the layout fits on
-a screen.
+layer units. In a layer with insets it goes by the size of the [safe area](#safe-area).
+Constraints work in layer units, so the policy decides how much of the layout fits on a screen.
 
 ```typescript
 import { UIResizePolicyCross, UIViewportLayer } from "laymur";
@@ -182,6 +183,75 @@ policy.fixedHeightPortrait = 1600;
 - The policies with a value per orientation take an optional value for the square orientation.
   Without it a square layer is scaled by the portrait rule.
 - A change of a policy parameter resizes every layer using it on its next frame.
+
+### Safe area
+
+`layer.safeArea` is the part of a `UIViewportLayer` left after its insets. Constraints take it in
+place of the layer, so a background stays on the layer and buttons stay clear of the edges:
+
+```typescript
+import { UIResizePolicyCrossInverted, UIVerticalDistanceConstraint, UIViewportLayer } from "laymur";
+
+const layer = new UIViewportLayer({
+  resizePolicy: new UIResizePolicyCrossInverted(1080, 1080),
+  avoidCutouts: true,
+  minimumInsets: { left: 0, right: 0, top: 60, bottom: 0 },
+});
+
+// The top edge of the button, 40 units below the top of the safe area
+new UIVerticalDistanceConstraint(layer.safeArea, button, {
+  anchorA: 1,
+  anchorB: 1,
+  distance: -40,
+});
+```
+
+A distance from the safe area adds to the cutout. To have the margin of an element cover the cutout
+instead, measure the margin from the layer and keep only a small gap to the safe area:
+
+```typescript
+import { UIHorizontalDistanceConstraint, UIPriority, UIRelation } from "laymur";
+
+// 120 units from the left edge of the layer
+new UIHorizontalDistanceConstraint(layer, button, {
+  anchorA: 0,
+  anchorB: 0,
+  distance: 120,
+  priority: UIPriority.P1,
+});
+
+// Farther where that is less than 24 units from the cutout
+new UIHorizontalDistanceConstraint(layer.safeArea, button, {
+  anchorA: 0,
+  anchorB: 0,
+  distance: 24,
+  relation: UIRelation.GREATER_THAN,
+});
+```
+
+At the right and top edges the distances are negative and the relation is `LESS_THAN`.
+
+- `avoidCutouts` leaves out the cutouts, rounded corners and system bars of the device. It is off
+  by default.
+- With a `UIElementViewport` only the parts of the cutouts over the element count.
+- `minimumInsets` are in CSS pixels, not in layer units. Each side takes the larger of the minimum
+  and the cutout. Without either the safe area is the whole layer.
+- The resize policy and the orientation follow the size of the safe area, not of the whole layer.
+  With `UIResizePolicyCrossInverted(1080, 1080)` the safe area is 1080 units wide in portrait, and
+  the layer is wider when there are insets on the sides.
+- The insets may change at any time, and on iOS may come only after the first frame. The layer is
+  laid out again and fires `signalResized`.
+
+What the browser reports depends on the page:
+
+- On iOS all cutouts are 0 without `viewport-fit=cover` in the viewport meta tag of the page. With
+  it the page goes under the cutouts, so everything that must stay clear of them has to be on the
+  safe area.
+- A cutout may be reported as 0 where there is one: in an older Android WebView, in an application
+  that does not pass the insets on to its WebView, or in an iframe. `minimumInsets` apply there
+  too.
+- Buttons an ad network draws over the page are never reported. Leave room for them with
+  `minimumInsets`.
 
 ### Orientations
 
@@ -412,7 +482,7 @@ new UIHorizontalProportionConstraint(layer, logo, {
 | `UIHorizontalInterpolationConstraint`, `UIVerticalInterpolationConstraint` | anchor on C lies between anchors on A and B at factor `t`          |
 | `UICustomConstraint`                                                       | any linear relation, see [Custom constraints](#custom-constraints) |
 
-- Element A or B can be the layer.
+- Element A or B can be the layer or its [safe area](#safe-area).
 - Anchors run from 0 to 1 along the axis, left to right and bottom to top, 0.5 being the center.
 - Distances and sizes are in layer units. A negative vertical distance goes down.
 - `UIAspectConstraint` without an aspect follows the content of the element: the texture of a

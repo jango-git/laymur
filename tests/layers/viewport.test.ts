@@ -8,19 +8,7 @@ import {
   UIResizePolicyFixedHeight,
   UIViewportLayer,
 } from "../../src/core/index.js";
-
-interface WindowStub {
-  innerWidth: number;
-  innerHeight: number;
-}
-
-const windowStub = window as unknown as WindowStub;
-
-function resizeWindow(width: number, height: number): void {
-  windowStub.innerWidth = width;
-  windowStub.innerHeight = height;
-  window.dispatchEvent(new Event("resize"));
-}
+import { resizeWindow } from "../helpers/page.js";
 
 function pointer(type: string, clientX: number, clientY: number, buttons: number): Event {
   return Object.assign(new Event(type), {
